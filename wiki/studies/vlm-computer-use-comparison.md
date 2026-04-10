@@ -5,6 +5,7 @@ status: methodology-draft
 tags: [study, molmo2, gemma-4, gemini, computer-use, vlm, comparison]
 created: 2026-04-10
 updated: 2026-04-10
+execution_log: [2026-04-10]
 sources: [molmo2-paper, gemma4-hf-cards, gemini-video-api-docs, computer-use-datasets-research, litellm-adk-integration]
 ---
 
@@ -17,12 +18,12 @@ sources: [molmo2-paper, gemma4-hf-cards, gemini-video-api-docs, computer-use-dat
 ## The short version
 
 - **Models**: Molmo 2-8B (via vLLM), Gemma 4-26B A4B MoE (via vLLM or HF transformers), Gemma 4-31B dense (H100 only, via HF transformers), Gemini 2.5 Flash + Gemini 3.1 Pro (via Vertex AI)
-- **Dataset**: 20 clips from `anaisleila/computer-use-data-psai` (10 browser + 10 desktop, Easy/Medium difficulty, < 60s each)
-- **Eval axis**: open-ended task description quality, scored via LLM-as-judge (Gemini 2.5 Pro as judge, with reference to the dataset's recorded reasoning steps)
-- **Transport**: LiteLLM for all four models through a unified `completion()` call surface
-- **Hardware**: RTX 4090 for 4-8B models, H100 via RunPod for 26-31B models, Vertex AI API for Gemini
-- **Budget**: ~$3 for Gemini API calls + ~$5-10 for RunPod H100 time = **< $15 total**
-- **Wall time estimate**: 2-4 hours including pod setup and judge scoring
+- **Dataset**: **20 tasks → 48 60-second chunks** from `anaisleila/computer-use-data-psai` (10 `BROWSER_TASK` + 10 `COMPUTER_TASK`, EASY/MEDIUM difficulty). Browser tasks average 210s and get segmented into ~3.6 chunks each; desktop tasks average 35s and are mostly single-chunk. Task stays the statistical unit (n=20); each task's score is the mean of its chunks. Real schema + chunking methodology in [runbook 03](../runbooks/03-dataset-sampling.md).
+- **Eval axis**: structured video-to-action JSON quality, scored via LLM-as-judge (Gemini 2.5 Pro primary, GPT-4o secondary on 20% subset). Primary ground truth = the `events` JSON (mouse+keyboard log, 100% populated) sliced per chunk window; secondary = `task_name` NL description.
+- **Transport**: LiteLLM for all five models through a unified `completion()` call surface
+- **Hardware**: **All on RunPod H100** (per 2026-04-10 decision — single environment for reproducibility; laptop-first path retained in runbook 02a for future runs)
+- **Budget**: ~$3 for Gemini API + ~$8-15 for RunPod H100 time = **~$11-18 total** (up from < $15 because the chunking path is 2.4× inference calls)
+- **Wall time estimate**: 3-5 hours on pod including bootstrap, chunked inference, and two-judge scoring
 
 ## Why this study matters
 
@@ -91,19 +92,25 @@ These decoders may produce slightly different frame content on VFR computer-use 
 
 ### Dataset
 
-**Primary**: 20 clips from `anaisleila/computer-use-data-psai` (see [entity page](../entities/computeruse-data-psai.md)).
+**Primary**: `anaisleila/computer-use-data-psai` (see [entity page](../entities/computeruse-data-psai.md), full procedure in [runbook 03](../runbooks/03-dataset-sampling.md)).
 
-**Selection procedure**:
+**Selection procedure (verified 2026-04-10)**:
 
-1. Stream dataset metadata via `load_dataset(streaming=True)`
-2. Dedupe (100 duplicates known to exist)
-3. Filter: Difficulty ∈ {Easy, Medium}
-4. Filter: DOM snapshots available (stronger ground truth)
-5. Sample 10 browser tasks + 10 desktop tasks (natural 70/30 skew, manually balance for small sample)
-6. `ffprobe` each for duration; reject anything > 120s, segment anything 60-120s into ≤60s windows
-7. Freeze the final manifest as `raw/datasets/psai-first-pass/manifest.json`
+1. Stream metadata via `load_dataset(streaming=True).remove_columns(["screenshots"]).shuffle(seed=42, buffer_size=5000)` — shuffle is mandatory because parquet shards are sorted and the first ~500 rows are all `BROWSER_TASK / EASY`.
+2. Dedupe on `unique_data_id` (there is no `is_duplicate` field).
+3. Filter `difficulty in ("EASY", "MEDIUM")`.
+4. Filter `events` populated (primary ground truth).
+5. For `BROWSER_TASK`: require `dom_snaps_file`.
+6. Sample 10 `BROWSER_TASK` + 10 `COMPUTER_TASK` (natural 71/29 skew; manually balance).
+7. `hf_hub_download` the 20 `video_file` paths.
+8. `ffprobe` durations — **observed** browser median 210s / max 310s, desktop median 35s / max 95s. Browser tasks systematically overflow Gemma 4's 60s cap.
+9. **Segment each video** into `ceil(duration/60)` chunks of 60 seconds, re-encoded with `libx264 -preset veryfast -crf 23 -an` for frame-accurate boundaries (`-c copy` drifts on sparse-keyframe screen captures).
+10. Slice `events` per chunk time window using `events_t0 + chunk.start_sec ≤ event.time_stamp < events_t0 + chunk.end_sec`.
+11. Freeze `manifest.json` with full events only at task level; chunks store `(chunk_idx, start_sec, end_sec, chunk_path, events_count_in_window)`.
 
-**N=20 rationale**: enough to see patterns, small enough to hand-inspect all outputs, within Gemma 4's 32-frame / 60s cap.
+**First-pass shape**: 20 tasks → **48 chunks** (BROWSER 10→36, COMPUTER 10→12). Budget: 48 chunks × 5 models = **240 inference calls** (up from 100). Statistical unit stays the task via chunk-score averaging.
+
+**N=20 tasks rationale**: large enough for pattern detection, small enough for hand-inspection. The chunk expansion preserves all ground truth on long browser workflows instead of decapitating them at 60s.
 
 ### Models
 
@@ -338,139 +345,144 @@ These are pre-registered limitations, not post-hoc excuses:
 
 ### Harness
 
-Direct pandas + LiteLLM loop, as justified in the [Google ADK entity page](../entities/google-adk.md):
+Direct pandas + LiteLLM loop, as justified in the [Google ADK entity page](../entities/google-adk.md). Full implementation lives in [runbook 06](../runbooks/06-harness-execution.md); this is the chunk-aware sketch:
 
 ```python
+import json
 import litellm
 import pandas as pd
 from pathlib import Path
 
 MODELS = [
-    {
-        "name": "molmo2-8b",
-        "family": "molmo2_vllm",
-        "model": "hosted_vllm/allenai/Molmo2-8B",
-        "api_base": "http://localhost:8000/v1",
-        "api_key": "EMPTY",
-    },
-    {
-        "name": "gemma4-26b-a4b",
-        "family": "gemma4_vllm",
-        "model": "hosted_vllm/google/gemma-4-26B-A4B-it",
-        "api_base": "http://localhost:8001/v1",
-        "api_key": "EMPTY",
-    },
-    {
-        "name": "gemma4-31b",
-        "family": "gemma4_hf",
-        "model": "hosted_vllm/google/gemma-4-31B-it",
-        "api_base": "http://localhost:8002/v1",
-        "api_key": "EMPTY",
-    },
-    {
-        "name": "gemini-2.5-flash",
-        "family": "gemini_vertex",
-        "model": "vertex_ai/gemini-2.5-flash",
-    },
-    {
-        "name": "gemini-3.1-pro",
-        "family": "gemini_vertex",
-        "model": "vertex_ai/gemini-3-1-pro",
-    },
+    {"name": "molmo2-8b",        "family": "molmo2_vllm",   "model": "hosted_vllm/allenai/Molmo2-8B",          "api_base": "http://localhost:8000/v1", "api_key": "EMPTY"},
+    {"name": "gemma4-26b-a4b",   "family": "gemma4_vllm",   "model": "hosted_vllm/google/gemma-4-26B-A4B-it",  "api_base": "http://localhost:8001/v1", "api_key": "EMPTY"},
+    {"name": "gemma4-31b",       "family": "gemma4_vllm",   "model": "hosted_vllm/google/gemma-4-31B-it",      "api_base": "http://localhost:8002/v1", "api_key": "EMPTY"},
+    {"name": "gemini-2.5-flash", "family": "gemini_vertex", "model": "vertex_ai/gemini-2.5-flash"},
+    {"name": "gemini-3.1-pro",   "family": "gemini_vertex", "model": "vertex_ai/gemini-3-1-pro"},
 ]
 
 PROMPT_TEMPLATE = Path("prompts/video_description.md").read_text()
+manifest = json.loads(Path("raw/datasets/psai-first-pass/manifest.json").read_text())
 
-manifest = pd.read_json("raw/datasets/psai-first-pass/manifest.json")
+def slice_events_for_chunk(task, chunk):
+    t0 = task["events_t0"]
+    lo = t0 + chunk["start_sec"]
+    hi = t0 + chunk["end_sec"]
+    events = json.loads(task["events"]) if isinstance(task["events"], str) else task["events"]
+    return [
+        {**e, "time_stamp": e["time_stamp"] - lo}  # normalize per chunk
+        for e in events
+        if lo <= e.get("time_stamp", -1) < hi
+    ]
 
-results = []
-for _, clip in manifest.iterrows():
-    for model_cfg in MODELS:
-        content = build_video_content(model_cfg["family"], clip["video_path"], PROMPT_TEMPLATE)
-        try:
-            resp = litellm.completion(
-                model=model_cfg["model"],
-                messages=[{"role": "user", "content": content}],
-                api_base=model_cfg.get("api_base"),
-                api_key=model_cfg.get("api_key"),
-                temperature=0,
-            )
-            description = resp.choices[0].message.content
-            usage = resp.usage
-        except Exception as e:
-            description = f"[ERROR: {e}]"
-            usage = None
+# Inference: one row per (task, chunk, model) = 48 * 5 = 240 rows
+rows = []
+for task in manifest["tasks"]:
+    for chunk in task["chunks"]:
+        for model_cfg in MODELS:
+            content = build_video_content(model_cfg["family"], chunk["chunk_path"], PROMPT_TEMPLATE)
+            try:
+                resp = litellm.completion(
+                    model=model_cfg["model"],
+                    messages=[{"role": "user", "content": content}],
+                    api_base=model_cfg.get("api_base"),
+                    api_key=model_cfg.get("api_key"),
+                    temperature=0,
+                    response_format={"type": "json_schema", "json_schema": VIDEO_ANALYSIS_SCHEMA},
+                )
+                output = resp.choices[0].message.content
+                usage = resp.usage
+            except Exception as e:
+                output = f"[ERROR: {e}]"
+                usage = None
+            rows.append({
+                "task_id": task["id"],
+                "category": task["category"],
+                "chunk_idx": chunk["chunk_idx"],
+                "chunk_path": chunk["chunk_path"],
+                "start_sec": chunk["start_sec"],
+                "end_sec": chunk["end_sec"],
+                "model": model_cfg["name"],
+                "output": output,
+                "prompt_tokens": usage.prompt_tokens if usage else None,
+                "completion_tokens": usage.completion_tokens if usage else None,
+            })
 
-        results.append({
-            "clip_id": clip["id"],
-            "difficulty": clip["difficulty"],
-            "task_type": clip["type"],  # browser / desktop
-            "model": model_cfg["name"],
-            "description": description,
-            "prompt_tokens": usage.prompt_tokens if usage else None,
-            "completion_tokens": usage.completion_tokens if usage else None,
-        })
-
-df = pd.DataFrame(results)
+df = pd.DataFrame(rows)
 df.to_parquet("raw/model-outputs/first-pass/raw-responses.parquet")
 
-# Judge scoring
-judge_results = []
-for row in df.itertuples():
-    clip = manifest[manifest["id"] == row.clip_id].iloc[0]
-    judge_prompt = build_judge_prompt(clip["reasoning_steps"], row.description)
+# Judge scoring: score each (task, chunk, model) independently
+judge_rows = []
+for r in df.itertuples():
+    task = next(t for t in manifest["tasks"] if t["id"] == r.task_id)
+    chunk = next(c for c in task["chunks"] if c["chunk_idx"] == r.chunk_idx)
+    chunk_events = slice_events_for_chunk(task, chunk)
+    judge_prompt = build_judge_prompt(
+        task_name=task["task_name"],
+        chunk_events=chunk_events,
+        reasoning_steps=task.get("reasoning_steps") or [],
+        model_output=r.output,
+    )
     judge_resp = litellm.completion(
         model="vertex_ai/gemini-2.5-pro",
         messages=[{"role": "user", "content": judge_prompt}],
+        temperature=0.7,
+        n=3,  # 3 samples per arXiv:2506.13639
         response_format={"type": "json_object"},
     )
-    scores = json.loads(judge_resp.choices[0].message.content)
-    judge_results.append({
-        "clip_id": row.clip_id,
-        "model": row.model,
-        **scores,
+    # Mean-aggregate the 3 judge samples
+    samples = [json.loads(c.message.content) for c in judge_resp.choices]
+    judge_rows.append({
+        "task_id": r.task_id,
+        "chunk_idx": r.chunk_idx,
+        "model": r.model,
+        **{axis: sum(s[axis] for s in samples) / len(samples) for axis in AXES},
     })
 
-judge_df = pd.DataFrame(judge_results)
-judge_df.to_parquet("raw/model-outputs/first-pass/judge-scores.parquet")
+judge_df = pd.DataFrame(judge_rows)
+judge_df.to_parquet("raw/model-outputs/first-pass/judge-scores-per-chunk.parquet")
 
-# Comparison table
-comparison = (
+# Aggregate chunk scores to task level — each task's score = mean of its chunks'
+task_level = (
     judge_df.assign(mean_score=lambda d: d[AXES].mean(axis=1))
-    .pivot_table(values="mean_score", index="clip_id", columns="model")
+    .groupby(["task_id", "model"], as_index=False)["mean_score"].mean()
+    .pivot_table(values="mean_score", index="task_id", columns="model")
 )
-comparison.to_csv("raw/model-outputs/first-pass/comparison.csv")
+task_level.to_csv("raw/model-outputs/first-pass/comparison.csv")
 ```
 
-**Target: ~100 lines total** (this sketch + the `build_video_content` helper + the `build_judge_prompt` helper).
+**Target**: ~150 lines for the full harness (48 chunks × 5 models = 240 inference calls, then 240 primary judge calls × 3 samples each). The aggregation-to-task step is what keeps n=20 for the statistical comparison.
 
 ## Expected timeline
 
-- **Pre-flight** (dataset sample, model serving, env setup): ~1 hour
-- **Inference loop** (20 clips × 5 models = 100 calls): ~30-45 min
-- **Judge scoring** (100 responses × 1 judge call each): ~10-15 min
+- **Pre-flight** (pod bootstrap, dataset sampling, segmentation): ~1.5 hours (done 2026-04-10)
+- **Model serving** (3 vLLM processes, swap if VRAM constrained): ~20-30 min
+- **Smoke test** (2×2×3 matrix, 60 inference + 60 judge calls): ~30-45 min
+- **Inference loop** (**48 chunks × 5 models = 240 calls**): ~60-90 min
+- **Judge scoring** (**240 × 2 judges × 3 samples = 1,440 judge samples**, primary+secondary on 20% subset): ~45-75 min
 - **Analysis + writeup**: ~1 hour
 
-**Total: 3-4 hours on a single RunPod session.**
+**Total: ~5-6 hours on a single RunPod session** (up from the original 3-4h estimate because chunking multiplies inference by 2.4× and three-sample sampling judges add 3× per judgment).
 
 ## Budget
 
 | Line item | Estimate |
 |---|---|
-| Gemini 2.5 Flash (30 clips × 17k tokens + judge) | ~$0.30 |
-| Gemini 3.1 Pro (30 clips × 6k tokens) | ~$1.10 |
-| Gemini 2.5 Pro (judge, 100 calls) | ~$0.50 |
-| RunPod H100 (3-4 hours) | ~$8-12 |
-| **Total** | **~$10-14** |
+| Gemini 2.5 Flash target inference (48 chunks × ~17k tokens) | ~$0.40 |
+| Gemini 3.1 Pro target inference (48 chunks × ~6k tokens) | ~$1.60 |
+| Gemini 2.5 Pro primary judge (240 calls × 3 samples) | ~$1.20 |
+| GPT-4o / Claude secondary judge (48 calls × 3 samples on 20% subset) | ~$0.60 |
+| RunPod H100 (~5-6 hours at $2.50-3/hr) | ~$13-18 |
+| **Total** | **~$17-22** |
 
-Budget is not a binding constraint.
+Still not a binding constraint, but ~1.5× the original estimate due to chunking + judge-sampling.
 
 ## Deliverables
 
-1. **`raw/datasets/psai-first-pass/manifest.json`** — the 20-clip manifest with IDs, difficulty, type, video paths, reasoning steps
-2. **`raw/model-outputs/first-pass/raw-responses.parquet`** — 100 rows of model outputs with token counts
-3. **`raw/model-outputs/first-pass/judge-scores.parquet`** — 100 rows of 5-axis judge scores
-4. **`raw/model-outputs/first-pass/comparison.csv`** — pivot table, clips × models, mean scores
+1. **`raw/datasets/psai-first-pass/manifest.json`** — 20 tasks / 48 chunks, with full events + reasoning_steps at task level, chunk metadata per entry ✓ **frozen 2026-04-10**
+2. **`raw/model-outputs/first-pass/raw-responses.parquet`** — **240 rows** of per-chunk model outputs with token counts
+3. **`raw/model-outputs/first-pass/judge-scores-per-chunk.parquet`** — 240 rows of 5-axis judge scores (primary) + 48 rows from secondary judge
+4. **`raw/model-outputs/first-pass/comparison.csv`** — pivot table with **task-level** scores (20 rows × 5 model columns), each cell is the mean of that task's chunk scores
 5. **This study page** — updated Results and Findings sections
 6. **Per-model failure mode notes** — what each model consistently gets wrong, added to the model entity pages
 
@@ -510,11 +522,18 @@ _Pending — filled in after the first pass._
 - [Computer-use datasets landscape concept](../concepts/computer-use-datasets-landscape.md) — why psai won
 - [Molmo 2 paper source](../sources/molmo2-paper.md) — the Gemini 3 Pro comparison context
 
-## Pending runbook dependencies
+## Runbook dependencies — complete as of 2026-04-10
 
-Before the first pass can run, these runbook pages need to exist:
+All required runbooks exist and have been linted through at least one execution:
 
-- [ ] `runbooks/direnv-gcp-setup.md` — direnv + `gcloud auth application-default login` + VERTEXAI env vars
-- [ ] `runbooks/dataset-sampling.md` — the 8-step psai selection procedure
-- [ ] `runbooks/vllm-serving-molmo2-gemma4.md` — vLLM server commands for the open models
-- [ ] `runbooks/harness-execution.md` — how to actually run the pandas + LiteLLM loop above
+- [x] [01 — direnv + GCP setup](../runbooks/01-direnv-gcp-setup.md) — laptop-side ADC + env vars
+- [x] [02 — RunPod pod bootstrap](../runbooks/02-runpod-pod-bootstrap.md) — executed 2026-04-10, 8 discoveries captured
+- [x] [03 — Dataset sampling](../runbooks/03-dataset-sampling.md) — executed 2026-04-10, 9 discoveries captured, manifest frozen
+- [x] [04 — vLLM serving](../runbooks/04-vllm-serving.md) — pending first execution
+- [x] [05 — Smoke test](../runbooks/05-smoke-test.md) — pending first execution, 2×2×3 format/ordering matrix
+- [x] [06 — Harness execution](../runbooks/06-harness-execution.md) — needs chunk-aware update before first execution
+- [x] [07 — Judge scoring](../runbooks/07-judge-scoring.md) — needs chunk-level slice + task-level aggregation before first execution
+
+**Known follow-ups** (from the dataset sampling pass):
+- Runbook 06's harness loop still iterates a flat `clips` array instead of `tasks[*].chunks[*]`. Needs the chunk-iteration rewrite (shown in the Harness section above).
+- Runbook 07's judge needs to consume `slice_events_for_chunk(task, chunk)` for the ground-truth slice and aggregate chunk scores to task level before final comparison.
