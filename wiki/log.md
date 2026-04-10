@@ -289,6 +289,89 @@ Runbooks (all needed before execution):
 
 Once those land and a psai manifest is frozen, the first pass can execute.
 
+## [2026-04-10] ingest | Structured output + video schemas
+
+Fifth research batch. Launched 2 parallel agents after the LLM-as-judge + eval benchmarks + SigLIP 2 ingest. Agent 1 (structured output mechanisms) hung mid-task and was re-run as targeted WebFetches. Agent 2 (schemas survey) returned successfully with strong content.
+
+### Structured output mechanisms
+
+Fetched directly (bypassing subagent) from Vertex AI docs, AI Studio docs, LiteLLM json_mode docs, and vLLM structured outputs doc. Full notes in `raw/structured-output-mechanisms.md`. Concept page at `wiki/concepts/structured-output-for-vlm-video.md`.
+
+**Mechanism matrix**:
+
+| Surface | API | Pydantic | Video+schema docs? |
+|---|---|:---:|:---:|
+| Gemini Vertex AI | `response_mime_type="application/json"` + `response_json_schema=...` | ✓ via `.model_json_schema()` | **Not documented**, expected to work |
+| LiteLLM unified | `response_format={"type": "json_schema", ...}` or Pydantic class directly | ✓ directly | **Not documented**, orthogonal to messages |
+| vLLM `hosted_vllm/` | `--structured-outputs-config.backend xgrammar` + OpenAI-standard `response_format` | ✓ via beta client | **Zero VLM-specific guidance** — untested |
+
+**Critical gaps flagged**:
+
+1. **vLLM + multimodal + structured output is an open question.** No documentation, no VLM-specific warnings, no published examples. This is the biggest technical risk in the study's structured-output strategy. Smoke test required.
+2. **Gemini docs warn** *"Using structured output on tuned Gemini models can result in decreased model quality"* — direct quote, no magnitude given. Worth empirical measurement.
+3. **Nobody publishes quality comparisons** of free-form vs JSON-schema-constrained output on VLMs, let alone on video-VLMs specifically. The study's smoke test could produce the first such data point in the ecosystem.
+4. **LiteLLM's provider matrix** lists Vertex AI but NOT `hosted_vllm/` for `json_schema` support. Expected to work via OpenAI-compat pass-through but not officially tested.
+
+### Video-to-action schemas survey
+
+Full notes in `raw/video-action-schemas-research.md`. Concept page at `wiki/concepts/video-to-action-schemas.md`.
+
+**14 schemas surveyed** across three output types (action trajectories, NL transcripts with timestamps, SOP/procedure documentation):
+
+**Action schemas**: Mind2Web, Browser-Use, BrowserGym/WorkArena, Playwright-MCP, Claude Computer Use, WebArena DSL, pyautogui, SeeClick/ShowUI, AITW/AndroidWorld.
+
+**Transcript schemas**: WebVTT/SRT, Whisper JSON, Gemini native `MM:SS` strings, ARGUS sentence-level.
+
+**SOP schemas**: BPMN, Step Functions, LangGraph/CrewAI, OpenAI function-calling, commercial video-to-SOP tools, VideoGUI hierarchical.
+
+**Convergence finding**: trajectory schemas all converge on `{action_type, target, value}` where target is a coordinate, element index/ref/bid, or DOM/a11y selector. None of them have native timestamps — they assume step-wise evaluation against static screenshots or live environments, not video.
+
+**The proposed unified schema**: 5 top-level fields (`video_id`, `video_duration`, `overall_goal`, `environment`, `steps[]`) + 10 per-step fields (`id`, `start`, `end`, `description`, `intent`, `action.{type, target, value}`, `observed_state`, `expected_outcome`) + 14-verb controlled action vocabulary + Gemini-native `MM:SS` timestamp strings.
+
+**Downstream compatibility**:
+
+| Downstream consumer | Fields needed | Schema covers? |
+|---|---|:---:|
+| Playwright pseudo-code synthesis | action verb + element descriptor + value | ✓ (via `label` → `getByText`/`getByRole`) |
+| NL transcript index | sentences + timestamps | ✓ (flatten to `[{start, end, text: description}]`) |
+| SOP / agent builder | ordered steps + intents + preconditions + postconditions | ✓ (via `observed_state` / `expected_outcome`) |
+| Playwright-MCP | element-by-label grounding | ✓ (`action.target.label`) |
+| Mind2Web | action verb + operation | ✓ (subset) |
+| ARGUS evaluation | sentence-segmented descriptions | ✓ (via `steps[].description`) |
+| Whisper/VTT | start/end/text | ✓ (trivial projection) |
+
+**User's existing downstream tooling** (Playwright pseudo-code extractors, NL transcript generators with timestamps, SOP synthesis pipelines) all consume strict subsets of this schema without the study coupling to any specific pipeline. **Design constraint satisfied**: compatible but not overfit.
+
+### Major study methodology revision
+
+The study prompt and output format are now **structured JSON via `response_format`** rather than free-form text. Key additions:
+
+- **Pre-flight smoke test** (5 clips, free-form vs structured, measures schema compliance + quality delta + vLLM multimodal-schema compatibility) — added as a mandatory step before the full run
+- **Fallback hierarchy** documented: try different vLLM backend → post-hoc extraction via second LiteLLM call → asymmetric structured/free-form comparison
+- **Prompt rewritten** with one-shot example of the unified schema (Chrome search for "hello world" — 3 steps, shows all required fields)
+- **Pydantic `VideoAnalysis` class** specified; passed via LiteLLM `response_format` for all three families
+
+### Files created / updated
+
+**New raw files**:
+- `raw/structured-output-mechanisms.md`
+- `raw/video-action-schemas-research.md`
+
+**New wiki concept pages**:
+- `wiki/concepts/structured-output-for-vlm-video.md`
+- `wiki/concepts/video-to-action-schemas.md`
+
+**Updated**:
+- `wiki/studies/vlm-computer-use-comparison.md` — **structured output strategy + smoke test + one-shot-example prompt + fallback plan**
+- `wiki/index.md` — added two new concept pages
+
+### Still pending for first run
+
+Same runbooks as before, plus:
+- [ ] Pilot implementation of the unified schema as a Pydantic class + one-shot prompt template file
+- [ ] Smoke test runbook (5 clips × 3 models × 2 output formats × scoring = 30 calls, pre-flight before the main 100-call run)
+- [ ] Post-hoc extraction fallback script (only needed if structured output fails the smoke test)
+
 ## [2026-04-10] ingest | LLM-as-judge + eval benchmarks + SigLIP 2
 
 Three parallel research agents after the lint pass identified primitive gaps. All landed. Findings materially reshape the study's evaluation methodology.

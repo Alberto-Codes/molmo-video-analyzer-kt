@@ -47,6 +47,8 @@ Central catalog of all wiki pages. Read this first when querying.
 - [Computer-use datasets landscape](concepts/computer-use-datasets-landscape.md) — survey of 6 datasets, ranking, why psai won.
 - **[LLM-as-judge methodology](concepts/llm-as-judge.md)** — bias taxonomy, calibration strategies, reliability protocol. Grounded in Zheng et al, CALM, arXiv:2506.13639. **Defends Gemini 2.5 Pro judge choice + secondary-judge reliability check.**
 - **[Computer-use evaluation benchmarks landscape](concepts/computer-use-evaluation-benchmarks.md)** — 14 benchmarks surveyed. **GUI-World (ICLR 2025), ARGUS (ICCV 2025), VideoGUI (NeurIPS 2024) are the three to borrow from.** Rewrites the study methodology.
+- **[Structured output for VLM video](concepts/structured-output-for-vlm-video.md)** — `response_format` mechanics across Gemini Vertex / vLLM / LiteLLM. Multimodal + schema combo is untested on vLLM — smoke test required.
+- **[Video-to-action schemas](concepts/video-to-action-schemas.md)** — minimal unified JSON schema (5 top-level + 10 per-step fields, 14-verb action vocab). Intersection of Mind2Web, Playwright-MCP, Gemini timestamps, VideoGUI hierarchy, and Whisper/VTT. Compatible with downstream Playwright / transcript / SOP pipelines.
 
 ## Runbooks
 

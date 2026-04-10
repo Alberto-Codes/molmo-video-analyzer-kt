@@ -122,25 +122,139 @@ These decoders may produce slightly different frame content on VFR computer-use 
 - **Gemini 3.1 Pro** as the current frontier (preview, closest to what Molmo 2 claimed to beat in its now-retired "Gemini 3 Pro" column).
 - **Skip Gemini 2.5 Pro** for the first pass — similar quality level to 2.5 Flash at ~4× cost; the real interesting comparison is Flash (cheap GA) vs 3.1 Pro (expensive preview).
 
-### Prompt (identical across all models)
+### Output format — structured JSON via `response_format`
+
+**Replaces** the original free-form description approach. Rationale and mechanics in [Structured output for VLM video concept](../concepts/structured-output-for-vlm-video.md). Schema shape in [Video-to-action schemas concept](../concepts/video-to-action-schemas.md).
+
+**Schema**: the unified video-to-action schema (5 top-level fields + 10 per-step fields, 14-verb controlled action vocabulary, Gemini-native `MM:SS` timestamp strings). Passed via `response_format={"type": "json_schema", ...}` through LiteLLM to all three provider families.
+
+**Why structured output**:
+
+1. **Makes automated scoring tractable.** ArgusCost-H / ArgusCost-O operate naturally on sentence-level descriptions, which map to `steps[].description`. Temporal ordering maps to `start` / `end`. Per-axis scoring maps to distinct fields rather than free-form text mining.
+2. **Compatible with downstream pipelines.** The schema is the greatest common denominator across Mind2Web, Playwright-MCP, Whisper/VTT, VideoGUI, and ARGUS. Downstream tools (Playwright pseudo-code synthesis, NL transcript indexing, SOP generation) each consume a subset of the fields without the study coupling to any specific one.
+3. **Cross-model fairness.** All three VLM families emit the same schema, so comparisons are over identical output shapes rather than model-specific free-form prose styles.
+
+**Caveat**: Gemini docs explicitly warn *"Using structured output on tuned Gemini models can result in decreased model quality."* The delta is unquantified in the literature. **Smoke test required** before committing.
+
+### Smoke test (pre-flight, before the main study runs)
+
+Five-clip pilot to decide whether structured output is adopted:
+
+1. Pick 5 clips from the psai 20-clip manifest
+2. Run each of Molmo 2-8B / Gemma 4-26B A4B / Gemini 2.5 Flash **twice**:
+   - Once with free-form prompt (no `response_format`)
+   - Once with schema-enforced output (`response_format={"type": "json_schema", ...}`)
+3. Judge both runs with Gemini 2.5 Pro using the primary judge protocol (see below)
+4. Measure:
+   - **Schema compliance rate**: free-form = 0% by definition; structured should be ≥95% valid JSON Schema. If < 95% on any model, investigate before proceeding.
+   - **Judge score delta**: mean score free-form vs structured per model and per axis. Gemini docs warn about quality decrease; we quantify it here.
+   - **vLLM server behavior**: does it accept multimodal + schema requests at all? This is the biggest open question — **vLLM's structured outputs docs have no VLM-specific guidance.**
+5. **Go/no-go decision criteria**:
+   - Schema compliance ≥ 95% on all three models → **go**
+   - Judge score delta ≤ 0.3 points on the 1-5 scale → **go**
+   - Either threshold missed → **fall back to free-form** with optional post-hoc extraction via a second LiteLLM call to Gemini 2.5 Flash
+
+### Prompt (identical across all models, including one-shot example)
 
 ```
 You are analyzing a screen recording of a user interacting with a computer.
-Describe what the user does in this video. Be specific about:
+Your job is to produce a structured description of what happens in the video
+according to the schema provided.
 
-1. What application or website they're using
-2. The sequence of actions they perform (click, type, scroll, etc.)
-3. What they appear to be trying to accomplish (their goal)
-4. Any notable UI elements they interact with (buttons, forms, menus)
+For each distinct user action, emit a step with:
+- id: 1-indexed sequential order
+- start / end: timestamps in MM:SS format
+- description: one natural-language sentence describing what happened
+- intent: why the user did this (one sentence)
+- action: {type, target, value}
+  - type: one of [click, double_click, right_click, type, key, scroll, drag,
+    hover, navigate, launch_app, wait, read, verify, other]
+  - target: {kind, label, coordinate} where kind is
+    [element, coordinate, app, url, keyboard, region].
+    At minimum one of label or coordinate must be present.
+  - value: the typed text, key combo, scroll direction, or null
+- observed_state: what the UI looked like before this action
+- expected_outcome: what should happen after this action
 
-Keep the description concise: 4-8 sentences.
+Also emit:
+- video_id: opaque identifier for this clip
+- video_duration: total length in MM:SS
+- overall_goal: what the user was trying to accomplish across all steps
+- environment: {os, app, resolution} as best you can tell from visual cues
+
+EXAMPLE OUTPUT for a 7-second clip:
+
+{
+  "video_id": "example_clip_001",
+  "video_duration": "00:07",
+  "overall_goal": "Search for 'hello world' on Google",
+  "environment": {"os": "macOS", "app": "Chrome", "resolution": [1440, 900]},
+  "steps": [
+    {
+      "id": 1,
+      "start": "00:00",
+      "end": "00:02",
+      "description": "User clicks the Chrome address bar.",
+      "intent": "Focus the search input",
+      "action": {
+        "type": "click",
+        "target": {"kind": "element", "label": "address bar", "coordinate": [720, 75]},
+        "value": null
+      },
+      "observed_state": "Chrome new-tab page with empty address bar",
+      "expected_outcome": "Address bar gains focus"
+    },
+    {
+      "id": 2,
+      "start": "00:02",
+      "end": "00:06",
+      "description": "User types 'hello world' into the address bar.",
+      "intent": "Enter the search query",
+      "action": {
+        "type": "type",
+        "target": {"kind": "element", "label": "address bar"},
+        "value": "hello world"
+      },
+      "observed_state": "Address bar has cursor focus",
+      "expected_outcome": "Search suggestions appear"
+    },
+    {
+      "id": 3,
+      "start": "00:06",
+      "end": "00:07",
+      "description": "User presses Enter.",
+      "intent": "Submit the search",
+      "action": {
+        "type": "key",
+        "target": {"kind": "keyboard"},
+        "value": "Enter"
+      },
+      "observed_state": "Address bar contains query",
+      "expected_outcome": "Google SERP loads"
+    }
+  ]
+}
+
+Now analyze the attached video and produce output in the same schema.
 ```
 
 **Normalization notes**:
 - `enable_thinking=false` passed to Molmo 2 (its Qwen3 backbone will otherwise burn output tokens on internal thinking tags)
 - `media_resolution=UNSPECIFIED` for Gemini 3.1 (default 70 tokens/frame)
-- No system prompt — keep it zero-shot and simple
-- Temperature 0 if each provider supports it; otherwise default sampling with no explicit override
+- **System prompt**: the schema-instruction text above (role = system)
+- **User prompt**: the video content block + "Now analyze the attached video." (role = user)
+- **Temperature** for target VLMs: 0 if each provider supports it; otherwise default with no override. This is the TARGET model config — the JUDGE model runs at T=0.7 per the [LLM-as-judge methodology](../concepts/llm-as-judge.md).
+- `response_format` passed to LiteLLM with the Pydantic `VideoAnalysis` class (LiteLLM converts to JSON Schema internally)
+
+### If structured output fails the smoke test
+
+Fallback hierarchy (documented in the [structured output concept](../concepts/structured-output-for-vlm-video.md)):
+
+1. **Try a different vLLM backend** — `outlines` or `guidance` instead of `xgrammar` might handle multimodal better
+2. **Post-hoc extraction**: serve open models without schema enforcement, use a second LiteLLM call to Gemini 2.5 Flash to extract the schema from the free-form output. Adds a model in the loop but known-working.
+3. **Asymmetric comparison**: structured output for Gemini only, free-form for open models. Note as a limitation.
+
+Whichever fallback we land on gets recorded in the Results section of this study page.
 
 ### Frame sampling (pinned)
 
@@ -378,6 +492,8 @@ _Pending — filled in after the first pass._
 - [Google ADK entity](../entities/google-adk.md) — why we're NOT using ADK eval
 - [LLM-as-judge concept](../concepts/llm-as-judge.md) — the judge methodology defense
 - [Computer-use evaluation benchmarks concept](../concepts/computer-use-evaluation-benchmarks.md) — why we adopt ARGUS + GUI-World + VideoGUI protocols
+- [Structured output for VLM video concept](../concepts/structured-output-for-vlm-video.md) — how we enforce the schema on Gemini / vLLM / LiteLLM
+- [Video-to-action schemas concept](../concepts/video-to-action-schemas.md) — the unified schema shape all three model families emit
 - [Video tokenization concept](../concepts/video-tokenization.md) — why we pin at 1 FPS
 - [HF vs vLLM for video concept](../concepts/hf-vs-vllm-for-video.md) — decoder strategy
 - [Computer-use datasets landscape concept](../concepts/computer-use-datasets-landscape.md) — why psai won
