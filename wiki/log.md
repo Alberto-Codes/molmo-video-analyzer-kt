@@ -207,3 +207,84 @@ Research on this + computer-use datasets (the batch that got canceled) is the ne
 - **direnv + GCP runbook** — scaffolded via `.envrc.example`, needs a proper runbook page
 - **HF installation runbook** — torchcodec setup for RunPod H100 specifically
 - **Wiki correction in sibling vllm-kt** — the existing `vllm-kt/wiki/entities/molmo-2.md` has stale video tracking numbers; flagged in the Molmo 2 paper raw notes. Not a blocker for this kt; address when we next visit vllm-kt.
+
+## [2026-04-10] ingest + methodology | Datasets + LiteLLM/ADK + STUDY METHODOLOGY DRAFT
+
+Third primitive batch (datasets + tech stack) + the study methodology page itself. This is the session where the kt became capable of actually running the comparison.
+
+### Datasets research — computeruse-data-psai is the winner
+
+Six candidates surveyed (full notes in `raw/computer-use-datasets-research.md`, landscape in `wiki/concepts/computer-use-datasets-landscape.md`):
+
+1. **`anaisleila/computer-use-data-psai` ✅** — 3,167 MP4 tasks, MIT license, click events + DOM + reasoning steps as ground truth, per-file downloadable. **The only candidate that ships actual video + task ground truth and has a permissive license.** Primary dataset for the first pass.
+2. **AgentNet (OpenCUA) 🔵 runner-up** — richer annotations (pyautogui + CoT per step) but PNG sequences need re-encoding; HF viewer broken. Scale-up path after first pass.
+3. **UI-Vision ⚪** — static images only, great for a companion still-image study
+4. **OSWorld ❌** — requires running live VMs, not a video corpus
+5. **ScreenAgent ❌** — JPG sequences, needs stitching, bilingual noise
+6. **Screen Content Video ❌** — video-compression quality dataset, wrong task
+
+**Critical unknown flagged**: psai clip durations are NOT published on the card. Must `ffprobe` 20+ samples before committing — if medians exceed 60s, must segment for Gemma 4's cap. Documented in the entity page and study methodology.
+
+### LiteLLM + Google ADK — transport yes, eval framework no
+
+Full research notes in `raw/litellm-adk-integration.md`. Summary:
+
+- **LiteLLM works cleanly** as a unified `completion()` surface for all three families. Use `vertex_ai/` prefix for Gemini, `hosted_vllm/` prefix for Molmo 2 / Gemma 4. Documented video passthrough for Vertex (via `file` content block with `gs://` URIs) and vLLM (via `video_url` for supported models, or pre-decoded frame sequences as `image_url` for unsupported).
+- **LiteLLM's `vertex_ai/` provider is a native Vertex wrapper** — does NOT honor `GOOGLE_GENAI_USE_VERTEXAI=true` env var (that's a google-genai SDK flag).
+- **Molmo 2's vLLM registry entry is `T + I+ / V`** — means text+multi-image OR text+video, not mixed. Video path is a separate code branch.
+- **Gemini decodes server-side**, open models require client-side pre-decoding — an **unavoidable decoder asymmetry** we document rather than eliminate.
+- **Google ADK's LiteLlm wrapper is useful for production agents** but has a known bug ([google/adk-python #4112](https://github.com/google/adk-python/issues/4112)) around `file_data.file_uri` passthrough to LiteLLM vision models — directly blocking for our use case.
+- **ADK eval framework is agent-trajectory-centric** — 11 built-in metrics, LLM-as-judge support, but no multi-model comparison CLI, no CSV export, no W&B integration. For raw VLM quality comparison, a ~100-line pandas + LiteLLM harness with a custom judge prompt is cleaner.
+
+**Decision recorded**: use LiteLLM as transport, skip ADK for this study. Keep ADK in scope for downstream production agent work where trajectory evaluation earns its place.
+
+### Study methodology page drafted
+
+**`wiki/studies/vlm-computer-use-comparison.md`** — the actual deliverable. Decisions locked in:
+
+- **Models**: Molmo 2-8B + Gemma 4-26B A4B + Gemma 4-31B dense + Gemini 2.5 Flash + Gemini 3.1 Pro (5 total, skip Molmo 2-4B and Gemini 2.5 Pro for first pass)
+- **Dataset**: 20 clips from psai (10 browser + 10 desktop, Easy/Medium difficulty, <60s, DOM snapshots available)
+- **Frame sampling**: 1 FPS pinned across all models, up to 32 frames per clip (matches Gemma 4 cap)
+- **Prompt**: fixed template for structured task description (app, action sequence, goal, UI elements)
+- **Eval**: LLM-as-judge via Gemini 2.5 Pro, 5 axes (action accuracy, goal understanding, UI recognition, temporal grounding, hallucination), 1-5 scale each
+- **Harness**: direct pandas + LiteLLM loop, ~100 lines, CSV/parquet outputs
+- **Budget**: ~$10-14 total ($3 Gemini API + $8-12 RunPod H100)
+- **Timeline**: 3-4 hours wall clock from start of first pass to analysis
+
+**Five methodological caveats documented up front**:
+1. Gemini 3 Pro claim is non-reproducible (discontinued)
+2. Molmo 2 never trained on computer-use video — pure domain transfer
+3. Vision encoder resolution limits (384² for Molmo 2, downscaled frames for Gemma 4, variable for Gemini)
+4. Default frame rates differ (Molmo 2 is 2 FPS, others 1 FPS; we pin to 1 FPS for fairness)
+5. Decoder backend asymmetry between Gemini (server-side) and open models (client-side)
+
+### Files created
+
+**Raw**:
+- `raw/computer-use-datasets-research.md`
+- `raw/litellm-adk-integration.md`
+
+**Wiki entities**:
+- `wiki/entities/computeruse-data-psai.md`
+- `wiki/entities/litellm.md`
+- `wiki/entities/google-adk.md`
+
+**Wiki concepts**:
+- `wiki/concepts/computer-use-datasets-landscape.md`
+
+**Wiki studies**:
+- `wiki/studies/vlm-computer-use-comparison.md` — **THE DELIVERABLE SKELETON**
+
+**Updated**:
+- `wiki/index.md` — added Studies section with the main study, grouped Entities into Models/Datasets/Tools
+- `wiki/log.md` — this entry
+
+### Still pending before the first pass runs
+
+Runbooks (all needed before execution):
+- [ ] `runbooks/direnv-gcp-setup.md` — direnv + `gcloud auth application-default login` + `VERTEXAI_PROJECT/LOCATION` env vars
+- [ ] `runbooks/dataset-sampling.md` — the 8-step psai selection procedure with real field names and ffprobe check
+- [ ] `runbooks/vllm-serving-molmo2-gemma4.md` — vLLM server commands for 3 open models (Molmo 2-8B, Gemma 4-26B, Gemma 4-31B) with the right `--limit-mm-per-prompt` / `--media-io-kwargs` flags
+- [ ] `runbooks/harness-execution.md` — how to run the pandas + LiteLLM loop + judge scoring + analysis
+
+Once those land and a psai manifest is frozen, the first pass can execute.
