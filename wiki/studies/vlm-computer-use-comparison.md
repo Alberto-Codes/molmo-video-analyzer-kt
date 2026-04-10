@@ -138,21 +138,32 @@ These decoders may produce slightly different frame content on VFR computer-use 
 
 ### Smoke test (pre-flight, before the main study runs)
 
-Five-clip pilot to decide whether structured output is adopted:
+**Revised after the [structured output quality literature](../concepts/structured-output-quality.md) research**. Tests **two variables** instead of one: output format AND schema field ordering. The literature says reasoning-first ordering is the single biggest mitigation for format tax — we measure it directly.
 
-1. Pick 5 clips from the psai 20-clip manifest
-2. Run each of Molmo 2-8B / Gemma 4-26B A4B / Gemini 2.5 Flash **twice**:
-   - Once with free-form prompt (no `response_format`)
-   - Once with schema-enforced output (`response_format={"type": "json_schema", ...}`)
-3. Judge both runs with Gemini 2.5 Pro using the primary judge protocol (see below)
-4. Measure:
-   - **Schema compliance rate**: free-form = 0% by definition; structured should be ≥95% valid JSON Schema. If < 95% on any model, investigate before proceeding.
-   - **Judge score delta**: mean score free-form vs structured per model and per axis. Gemini docs warn about quality decrease; we quantify it here.
-   - **vLLM server behavior**: does it accept multimodal + schema requests at all? This is the biggest open question — **vLLM's structured outputs docs have no VLM-specific guidance.**
-5. **Go/no-go decision criteria**:
+**2×2×3 matrix**: 5 clips × 3 models × 2 output formats × 2 schema orderings = **60 calls** (up from 30 in the original plan).
+
+1. Pick 5 clips from the psai 20-clip manifest.
+2. For each of Molmo 2-8B / Gemma 4-26B A4B / Gemini 2.5 Flash, run **four variants** per clip:
+   - **Free-form + reasoning-first example** (baseline). Schema shown in the prompt but no `response_format`.
+   - **Free-form + answer-first example**. Same prompt but one-shot example has action before description.
+   - **Structured + reasoning-first schema**. `response_format` enforces the current schema (description/intent before action).
+   - **Structured + answer-first schema**. `response_format` enforces a reversed schema (action before description/intent).
+3. Parse free-form responses with **deterministic regex**, not an LLM judge (per [dottxt's methodology warning](../concepts/structured-output-quality.md): LLM-judge parsers under-score free-form baselines by ~4 pp).
+4. Judge all four variants with Gemini 2.5 Pro using the primary judge protocol.
+5. Measure:
+   - **Schema compliance rate** (structured variants only). ≥95% target.
+   - **Format-tax delta**: free-form vs structured, per model × axis. Literature prior: ~0 for Gemini, 3-10pp for Gemma 4, 5-15pp for Molmo 2 on reasoning-heavy axes.
+   - **Ordering-tax delta**: reasoning-first vs answer-first, per model × axis. Literature prior: reasoning-first is materially better.
+   - **vLLM multimodal + schema compatibility** — undocumented, highest technical risk.
+6. **Go/no-go decision criteria**:
    - Schema compliance ≥ 95% on all three models → **go**
-   - Judge score delta ≤ 0.3 points on the 1-5 scale → **go**
-   - Either threshold missed → **fall back to free-form** with optional post-hoc extraction via a second LiteLLM call to Gemini 2.5 Flash
+   - Format-tax delta ≤ 5pp on reasoning axes with **reasoning-first ordering** → **go**
+   - Ordering-tax delta > 3pp confirms reasoning-first is the right schema → **adopt reasoning-first variant**
+   - Either compliance or format-tax threshold missed → **fall back to free-form with deterministic parsing**
+
+**Why the 2×2 matrix matters**: prior to this research, we would have confounded "format tax" with "schema ordering tax" and potentially rejected structured output for the wrong reason. With the variants separated, we can distinguish *"structured hurts"* (rejects structured output) from *"wrong schema ordering hurts structured output"* (keeps structured output, fixes the ordering).
+
+**Novel contribution framing**: the VLM literature has **zero published work** on free-form vs structured output quality deltas. The text-LLM literature is actively contested. Running this smoke test on Molmo 2 and Gemma 4 video produces **the first public Format-Tax-style data for open VLMs**. Defensible as a contribution in its own right if the primary comparison study gets published.
 
 ### Prompt (identical across all models, including one-shot example)
 

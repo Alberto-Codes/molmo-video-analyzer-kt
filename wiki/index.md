@@ -49,6 +49,8 @@ Central catalog of all wiki pages. Read this first when querying.
 - **[Computer-use evaluation benchmarks landscape](concepts/computer-use-evaluation-benchmarks.md)** — 14 benchmarks surveyed. **GUI-World (ICLR 2025), ARGUS (ICCV 2025), VideoGUI (NeurIPS 2024) are the three to borrow from.** Rewrites the study methodology.
 - **[Structured output for VLM video](concepts/structured-output-for-vlm-video.md)** — `response_format` mechanics across Gemini Vertex / vLLM / LiteLLM. Multimodal + schema combo is untested on vLLM — smoke test required.
 - **[Video-to-action schemas](concepts/video-to-action-schemas.md)** — minimal unified JSON schema (5 top-level + 10 per-step fields, 14-verb action vocab). Intersection of Mind2Web, Playwright-MCP, Gemini timestamps, VideoGUI hierarchy, and Whisper/VTT. Compatible with downstream Playwright / transcript / SOP pipelines.
+- **[Structured output quality literature](concepts/structured-output-quality.md)** — text-LLM format tax literature review. Tam 2024 / dottxt rebuttal / JSONSchemaBench / Format Tax 2026. **Reasoning-first field ordering is the single biggest published mitigation.** Zero VLM / video-VLM prior art — smoke test would produce first public data.
+- **[Pydantic schema cross-engine compatibility](concepts/pydantic-schema-cross-engine-compatibility.md)** — feature matrix for Gemini / xgrammar / OpenAI. `Optional[object]` on `Action.value` is a landmine — recommend flattening to explicit per-type fields.
 
 ## Runbooks
 

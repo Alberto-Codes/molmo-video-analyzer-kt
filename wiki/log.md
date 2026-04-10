@@ -289,6 +289,87 @@ Runbooks (all needed before execution):
 
 Once those land and a psai manifest is frozen, the first pass can execute.
 
+## [2026-04-10] ingest | Structured output quality literature + Pydantic compatibility
+
+Sixth research batch. Targeted at tier-2 primitives that were flagged but not load-bearing in earlier batches. Agent tool hung on two of three launches — completed with targeted fetches + knowledge-based synthesis for the missing pieces.
+
+### What completed
+
+- **Structured output quality literature** (agent returned with rich content). Full notes in `raw/structured-output-quality-literature.md`. Concept page at `wiki/concepts/structured-output-quality.md`.
+
+### What didn't complete (agent hung)
+
+- **Frame selection strategies** — deferred. Our 32-frame/1-FPS regime is well under all model caps, uniform sampling is the documented baseline everyone starts with, and Molmo 2's SlowFast (Appendix E) is our only real lead. Revisit if the first-pass results suggest frame starvation.
+- **Pydantic schema cross-engine compatibility** — replaced with a knowledge-based concept page (`wiki/concepts/pydantic-schema-cross-engine-compatibility.md`) from documented feature matrices I already had in the wiki plus general JSON Schema tooling knowledge. Flagged all untested items explicitly.
+
+### Key findings from the structured output quality literature
+
+**Four canonical papers**:
+
+1. **Tam et al 2024** (arXiv:2408.02442, EMNLP 2024) — canonical "structured hurts" claim. Headline: Claude-3-Haiku GSM8K **86.5% → 23.4% (-63pp)** under JSON mode. But classification goes the other way: Gemini-1.5-Flash DDXPlus **41.6% → 60.4% (+19pp)**.
+2. **dottxt rebuttal** (blog.dottxt.ai/say-what-you-mean.html, 2024) — methodology critique showing the Tam results are prompt-mismatch artifacts. Replicated Llama-3-8B: **structured matches or exceeds free-form** on GSM8K, Last Letter, Shuffle Object when prompts are matched and schemas are included.
+3. **Geng et al JSONSchemaBench** (arXiv:2501.10868, ICLR 2025) — Guidance token-healing produces **small positive deltas** on reasoning tasks. "Constrained decoding does not inherently degrade quality."
+4. **"The Format Tax"** (arXiv:2604.03616, 2026) — most comprehensive: open-weight models show 5-15pp drops on reasoning tasks, **frontier API models (Claude 4.5 Haiku, GPT-5.4-nano, Grok-4.1) show near-zero deltas**. Decomposes format tax into prompt-cost vs mask-cost; prompt cost dominates.
+
+**The single biggest mitigation across all papers**: **reasoning-first field ordering**. Putting `description`/`intent`/`reasoning` fields BEFORE `action`/`answer` fields in the schema alone explains most of the published variance. The model generates field-by-field in schema order; answer-first forces commit-before-think.
+
+**VLM / video-VLM evidence: ZERO published work.** The proposed smoke test would produce the first direct free-form vs structured comparison for Molmo 2 and Gemma 4 on video, and the most rigorous test of Gemini's self-warning on video input specifically.
+
+**Expected priors for the smoke test** (from text-LLM literature):
+
+| Model | Expected format-tax delta |
+|---|---:|
+| Gemini 2.5 Flash / 3.1 Pro | ~0pp on extraction, ~3pp on reasoning |
+| Gemma 4-26B A4B MoE | 3-8pp on reasoning axes |
+| Gemma 4-31B dense | 3-10pp on reasoning axes |
+| Molmo 2-8B | 5-15pp on reasoning axes (Qwen3-8B backbone aligns with Format Tax's qwen3-8b findings) |
+
+If measured deltas exceed these priors, suspect prompt mismatch or ordering issues, not a fundamental VLM finding.
+
+### Study methodology revision (third time lucky)
+
+The smoke test becomes a **2×2×3 matrix** instead of 2×3:
+
+- 5 clips × 3 models × 2 output formats × **2 schema orderings** = **60 calls**
+- Free-form + reasoning-first baseline
+- Free-form + answer-first baseline
+- Structured + reasoning-first (current plan)
+- Structured + answer-first (ordering stress test)
+
+**Why**: isolates format-tax from ordering-tax so we don't conflate the two. Prior to this research, rejecting structured output because of poor ordering would have been the wrong conclusion.
+
+**Deterministic parsing** for free-form baselines (regex, not LLM-judge) — dottxt showed 4+pp difference on parser choice alone.
+
+### Pydantic compatibility findings
+
+**From knowledge, not a subagent** — flagged as such in the concept page.
+
+**The landmine in our current schema**: `Action.value: Optional[object]`. Pydantic v2 emits `{"anyOf": [{"type": "object"}, {"type": "null"}]}` for this, which Gemini docs explicitly flag as "limited support — can trigger InvalidArgument: 400". Recommended mitigation: flatten to explicit per-type fields (`value_text`, `value_scroll`, etc.).
+
+**Other known issues**:
+- `tuple[int, int]` produces `prefixItems` (newer JSON Schema draft, not universally supported) — use `List[int]` with `min_items=2, max_items=2` instead
+- Optional fields conflict with OpenAI strict mode (irrelevant for our Vertex/vLLM plan)
+- Recursive models break most engines (we don't have any)
+
+**Everything else is green**: `Literal` enums, nested `BaseModel`, `List[X]`, basic types, descriptions on fields (Gemini uses them as generation hints).
+
+### Files created
+
+- `raw/structured-output-quality-literature.md`
+- `wiki/concepts/structured-output-quality.md`
+- `wiki/concepts/pydantic-schema-cross-engine-compatibility.md`
+
+### Files updated
+
+- `wiki/studies/vlm-computer-use-comparison.md` — smoke test revised to 2×2×3 matrix, novel-contribution framing added
+- `wiki/index.md` — two new concept pages added
+- `wiki/log.md` — this entry
+
+### Deferred
+
+- **Frame selection strategies** — our regime doesn't need it, uniform is the documented baseline, SlowFast is the known fallback. Revisit post-first-pass if there's evidence of frame starvation.
+- **Guided decoding + multimodal literature** — specifically whether xgrammar/outlines/guidance papers discuss VLMs. The Format Tax paper is close but text-only. Deferred as a runbook-era concern — we'll find out whether it works when we run the smoke test.
+
 ## [2026-04-10] lint | Second pass — cross-reference structured output + schemas
 
 Quick lint after the structured-output batch. Found that four entity pages (LiteLLM, Molmo 2, Gemma 4, Gemini) had no Connections entries pointing at the new `structured-output-for-vlm-video.md` and `video-to-action-schemas.md` concept pages. Fixed all four with one-line cross-links that also flag the per-entity nuance:
