@@ -289,6 +289,17 @@ Runbooks (all needed before execution):
 
 Once those land and a psai manifest is frozen, the first pass can execute.
 
+## [2026-04-10] lint | Second pass — cross-reference structured output + schemas
+
+Quick lint after the structured-output batch. Found that four entity pages (LiteLLM, Molmo 2, Gemma 4, Gemini) had no Connections entries pointing at the new `structured-output-for-vlm-video.md` and `video-to-action-schemas.md` concept pages. Fixed all four with one-line cross-links that also flag the per-entity nuance:
+
+- LiteLLM: entry point for schema enforcement across both Vertex and `hosted_vllm/`
+- Molmo 2: open question whether vLLM xgrammar handles Molmo 2 multimodal + schema (undocumented)
+- Gemma 4: same open question on both vLLM and HF transformers paths
+- Gemini: native `response_json_schema` support, most mature surface, with the docs' quality-decrease caveat
+
+No other issues found. Index.md is complete (all 8 concepts, all 6 entities, all 2 studies, all 5 sources catalogued). Historical "naming ambiguity" references in the log are expected artifacts of earlier batch documentation and correctly remain as historical record. VideoGUI eval-code TODO references point at upstream's repo TODOs, not ours. `psai` parquet field names remain a legitimate open question.
+
 ## [2026-04-10] ingest | Structured output + video schemas
 
 Fifth research batch. Launched 2 parallel agents after the LLM-as-judge + eval benchmarks + SigLIP 2 ingest. Agent 1 (structured output mechanisms) hung mid-task and was re-run as targeted WebFetches. Agent 2 (schemas survey) returned successfully with strong content.

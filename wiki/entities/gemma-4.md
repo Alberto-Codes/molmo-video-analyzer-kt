@@ -147,6 +147,8 @@ pip install -U transformers torch torchvision torchcodec librosa accelerate
 ### Concepts
 - [Video tokenization](../concepts/video-tokenization.md) — how Gemma 4 allocates 70 soft tokens/frame and caps at 32 frames
 - [HF transformers vs vLLM for video](../concepts/hf-vs-vllm-for-video.md) — **Gemma 4 video works on both** frameworks; HF transformers has `Gemma4VideoProcessor`, vLLM has `gemma4_mm.py` in code but not yet in the supported-models docs table
+- [Structured output for VLM video](../concepts/structured-output-for-vlm-video.md) — **open question**: does vLLM structured output work on Gemma 4's video path? Undocumented; smoke test required. HF transformers path has no published guidance either.
+- [Video-to-action schemas](../concepts/video-to-action-schemas.md) — the unified schema Gemma 4 is prompted to emit for the study
 
 ### Studies
 - [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — tests Gemma 4-26B A4B MoE + Gemma 4-31B dense against Molmo 2 and Gemini

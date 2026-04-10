@@ -169,6 +169,9 @@ These decoders may produce slightly different frame content on VFR computer-use 
 ### Concepts
 - [HF vs vLLM for video](../concepts/hf-vs-vllm-for-video.md) — decoder-backend discussion; torchcodec pre-decode feeds into LiteLLM's `image_url` content blocks
 - [Video tokenization](../concepts/video-tokenization.md) — frame budgets that flow through LiteLLM unchanged
+- [Structured output for VLM video](../concepts/structured-output-for-vlm-video.md) — `response_format` mechanics via LiteLLM across Vertex AI and `hosted_vllm/` surfaces. **LiteLLM is the unified entry point for schema enforcement** in the study.
+- [Video-to-action schemas](../concepts/video-to-action-schemas.md) — the unified Pydantic schema passed as `response_format=VideoAnalysis` via LiteLLM to all three model families
+- [LLM-as-judge methodology](../concepts/llm-as-judge.md) — LiteLLM also fronts the judge model (Gemini 2.5 Pro) with its own structured output schema for per-axis scoring
 
 ### Studies
 - [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — where this all runs

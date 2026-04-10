@@ -196,6 +196,8 @@ On RTX 4090: 4B is the safe choice, 8B is possible with shorter contexts. The `.
 ### Concepts
 - [Video tokenization](../concepts/video-tokenization.md) — how Molmo 2 gets to ~81 tokens/frame via SigLIP 2 pooling
 - [HF transformers vs vLLM for video](../concepts/hf-vs-vllm-for-video.md) — **Molmo 2 video is vLLM-only** (no HF `model_doc` on main)
+- [Structured output for VLM video](../concepts/structured-output-for-vlm-video.md) — **open question**: does vLLM's xgrammar backend handle Molmo 2's multimodal + schema-constrained output? Undocumented; smoke test required
+- [Video-to-action schemas](../concepts/video-to-action-schemas.md) — the unified schema the study prompts Molmo 2 to emit via `response_format` + one-shot example
 
 ### Studies
 - [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — the comparison that's the reason this wiki exists

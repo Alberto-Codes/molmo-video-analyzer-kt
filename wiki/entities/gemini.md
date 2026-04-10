@@ -188,6 +188,9 @@ All budgets well under $5. **Not budget-constrained for any Gemini variant.** St
 ### Concepts
 - [Video tokenization](../concepts/video-tokenization.md) — Gemini 3 defaults to 70 tokens/frame (4× cheaper than Gemini 2.5's 258); the `media_resolution` dial has only 2 effective states (70 or 280)
 - [HF transformers vs vLLM for video](../concepts/hf-vs-vllm-for-video.md) — Gemini is the closed API surface; decoder runs server-side at Google, unlike open models where we control the decoder client-side
+- [Structured output for VLM video](../concepts/structured-output-for-vlm-video.md) — **Gemini has the most mature native structured output**: `response_mime_type="application/json"` + `response_json_schema=...`. All variants support it. Docs warn about quality decrease on tuned models but don't quantify.
+- [Video-to-action schemas](../concepts/video-to-action-schemas.md) — the unified schema Gemini is prompted to emit via `response_format`
+- [LLM-as-judge methodology](../concepts/llm-as-judge.md) — Gemini 2.5 Pro serves as the **judge** for the study's scoring, not just a target model. Self-preference risk flagged; secondary judge mitigation specified.
 
 ### Studies
 - [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — tests Gemini 2.5 Flash + Gemini 3.1 Pro against Molmo 2 and Gemma 4
