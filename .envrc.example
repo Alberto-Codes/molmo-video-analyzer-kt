@@ -1,0 +1,39 @@
+# direnv config for molmo-video-analyzer-kt
+# Copy to .envrc and fill in values. Run `direnv allow` after editing.
+# .envrc is git-ignored; .envrc.example is checked in.
+
+# ───────────────────────────────────────────────────────────────
+# HuggingFace — gated models (Gemma 4 requires license acceptance)
+# ───────────────────────────────────────────────────────────────
+export HF_TOKEN=hf_REPLACE_ME
+
+# Optional: local HF cache override (match RunPod pattern if spinning up a pod)
+# export HF_HOME=/workspace/hf
+# export HF_HUB_ENABLE_HF_TRANSFER=1   # requires `pip install hf_transfer`
+
+# ───────────────────────────────────────────────────────────────
+# Gemini access — pick ONE path
+# ───────────────────────────────────────────────────────────────
+
+# Path A: AI Studio (simpler, no GCP project required)
+#   Generate at https://aistudio.google.com/apikey
+# export GEMINI_API_KEY=REPLACE_ME
+
+# Path B: Vertex AI (production, uses GCP project + ADC)
+#   Run: gcloud auth application-default login
+export GOOGLE_APPLICATION_CREDENTIALS="$HOME/.config/gcloud/application_default_credentials.json"
+export GOOGLE_CLOUD_PROJECT=REPLACE_ME
+export GOOGLE_CLOUD_LOCATION=us-central1
+export GOOGLE_GENAI_USE_VERTEXAI=true   # tells the google-genai SDK to use Vertex path
+
+# ───────────────────────────────────────────────────────────────
+# Study-specific defaults
+# ───────────────────────────────────────────────────────────────
+export STUDY_DATA_DIR="$PWD/raw/datasets"
+export STUDY_OUTPUT_DIR="$PWD/raw/model-outputs"
+
+# ───────────────────────────────────────────────────────────────
+# vLLM / CUDA / hardware hints (local machine)
+# ───────────────────────────────────────────────────────────────
+# export CUDA_VISIBLE_DEVICES=0
+# export VLLM_ATTENTION_BACKEND=FLASH_ATTN

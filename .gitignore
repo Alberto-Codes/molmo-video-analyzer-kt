@@ -1,0 +1,25 @@
+# direnv
+.envrc
+
+# model outputs and downloaded data — these should live in raw/ but can get large
+raw/model-outputs/*/*.bin
+raw/datasets/*/videos/
+raw/assets/*.mp4
+raw/assets/*.webm
+
+# Obsidian workspace state
+.obsidian/workspace.json
+.obsidian/graph.json
+.obsidian/workspace-mobile.json
+
+# Python runtime junk
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+
+# Editor state
+.DS_Store
+*.swp
+*.swo
