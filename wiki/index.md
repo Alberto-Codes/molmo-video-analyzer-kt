@@ -9,6 +9,7 @@ Central catalog of all wiki pages. Read this first when querying.
 ## Studies
 
 - **[VLM computer-use comparison](studies/vlm-computer-use-comparison.md)** — Molmo 2 vs Gemma 4 vs Gemini on computeruse-data-psai. Methodology draft complete, pending runbooks + first pass execution.
+- [TQ video quality impact study](studies/tq-video-quality-impact.md) — **stub**, follow-up to the primary. Does TurboQuant KV compression degrade VLM video quality? First empirical datapoint in the TQ ecosystem. Hypotheses pre-registered.
 
 ## Entities
 
