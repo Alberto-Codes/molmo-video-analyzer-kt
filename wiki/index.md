@@ -54,4 +54,19 @@ Central catalog of all wiki pages. Read this first when querying.
 
 ## Runbooks
 
-_(pending — direnv + GCP setup, dataset sampling, vLLM serving, harness execution)_
+- **[00 — Runbook execution order](runbooks/00-runbook-order.md)** — overview of the 8-runbook sequence with laptop-first vs RunPod-only execution strategies
+- [01 direnv + GCP setup](runbooks/01-direnv-gcp-setup.md) — laptop-side auth (Vertex AI ADC + HF token)
+- [02 RunPod pod bootstrap](runbooks/02-runpod-pod-bootstrap.md) — fresh H100 pod setup with uv venv
+- [02a Laptop dev alternative](runbooks/02a-laptop-dev-alternative.md) — RTX 4090 local setup (smoke test + 2 of 3 open models)
+- [03 Dataset sampling](runbooks/03-dataset-sampling.md) — psai 20-clip manifest with ffprobe duration check
+- [04 vLLM serving](runbooks/04-vllm-serving.md) — 3 open models on 3 ports, sequential on 4090 / possibly simultaneous on H100
+- [05 Smoke test](runbooks/05-smoke-test.md) — 2×2×3 matrix (5 clips × 3 models × 2 formats × 2 orderings), go/no-go decision
+- [06 Harness execution](runbooks/06-harness-execution.md) — full 100-call study run across all 5 model variants
+- [07 Judge scoring](runbooks/07-judge-scoring.md) — primary (Gemini 2.5 Pro) + secondary (GPT-4o) with self-preference check
+
+## Scripts
+
+- `scripts/schema.py` — Pydantic `VideoAnalysis` + `VideoAnalysisAnswerFirst` schema, `parse_freeform_to_video_analysis` regex parser
+- `scripts/smoke_test.py` — 2×2×3 smoke test harness (written in runbook 05)
+- `scripts/harness.py` — full study inference runner (written in runbook 06)
+- `scripts/judge_scoring.py` — primary + secondary judge with aggregation (written in runbook 07)

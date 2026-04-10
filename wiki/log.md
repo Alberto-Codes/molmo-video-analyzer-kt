@@ -289,6 +289,92 @@ Runbooks (all needed before execution):
 
 Once those land and a psai manifest is frozen, the first pass can execute.
 
+## [2026-04-10] runbooks | Execution layer drafted (00-07) + schema.py
+
+Implementation layer. **Machine interrogation** revealed the laptop is a ridiculously capable dev station (RTX 4090 24 GB, Ryzen 7 7800X3D, 124 GB RAM, 252 GB HF cache with Molmo 2-8B, Gemma 4-26B A4B, Gemma 4-26B AWQ, and psai dataset all pre-cached). This is what I should have checked before writing the first draft of runbooks assuming a pure-RunPod execution model.
+
+**The laptop changes execution strategy**:
+- Molmo 2-8B fits on 4090 BF16 (~16 GB)
+- Gemma 4-26B A4B AWQ fits on 4090 (~15 GB, already cached via `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`)
+- Gemma 4-31B dense does NOT fit (61 GB BF16, borderline even at 4-bit)
+- Gemini is API-only regardless
+
+**Revised execution plan**: hybrid laptop-first — run Molmo 2, Gemma 4-26B, and both Gemini models locally + via Vertex AI (free compute), use RunPod **only for Gemma 4-31B** (~1 hour H100). Cuts total cost from ~$17 → ~$11. Alternatively go all-RunPod for reproducibility at ~$17.
+
+### Runbooks written (eight total)
+
+1. **`00-runbook-order.md`** — updated with laptop-first branch in the flow diagram + three cost strategies (laptop-first, laptop-smoke+pod-full, all-pod)
+2. **`01-direnv-gcp-setup.md`** — laptop-side auth: `gcloud auth application-default login`, direnv `.envrc` with HF_TOKEN + VERTEXAI_PROJECT, smoke tests for Gemini and HF access
+3. **`02-runpod-pod-bootstrap.md`** — RunPod H100 setup with `uv venv .venv-mvakt --python 3.12` (not system pip), package install, model pre-warming, Vertex AI ADC copy or re-auth, tmux session
+4. **`02a-laptop-dev-alternative.md`** — RTX 4090 path: uv venv at kt root, KDE VRAM tradeoffs (option A: tty+isolate, option B: keep KDE, option C: close apps), existing HF cache check, hybrid execution plans
+5. **`03-dataset-sampling.md`** — psai 8-step sampling (inspect schema → filter → sample → download → ffprobe → segment if needed → verify → commit manifest). Placeholder field names flagged for inspection-first.
+6. **`04-vllm-serving.md`** — 3 vllm serve commands (Molmo 2-8B port 8000, Gemma 4-26B A4B port 8001, Gemma 4-31B port 8002) with `--structured-outputs-config.backend xgrammar`, `--limit-mm-per-prompt`, `--media-io-kwargs frame_recovery` for VFR screen captures, text-only schema sanity check before committing to the multimodal+structured combo
+7. **`05-smoke-test.md`** — 2×2×3 matrix runner (5 clips × 3 models × 2 output formats × 2 schema orderings = 60 inference + 60 judge calls), complete `scripts/smoke_test.py` inline, go/no-go criteria (schema compliance ≥95%, format tax ≤5pp, ordering delta >3pp)
+8. **`06-harness-execution.md`** — full 100-call harness with laptop Phase A / RunPod Phase B / merge Phase C, complete `scripts/harness.py` inline, phase flags (`--phase laptop | runpod-31b-only | all`)
+9. **`07-judge-scoring.md`** — primary (Gemini 2.5 Pro, T=0.7, 3 samples, mean agg) + secondary (GPT-4o on 20% subset), self-preference check for Gemini targets, complete `scripts/judge_scoring.py` inline with `JudgeScores` Pydantic class
+
+### Code artifacts
+
+- **`scripts/schema.py`** — Pydantic `VideoAnalysis` (reasoning-first, default) + `VideoAnalysisAnswerFirst` (answer-first, smoke test variant) + `parse_freeform_to_video_analysis()` regex fallback. **Action.value is flattened to `value_text` + `value_scroll` + `value_number`** instead of `Optional[object]` per the [Pydantic compatibility concept](../concepts/pydantic-schema-cross-engine-compatibility.md) — avoids the anyOf-with-null landmine.
+
+### Key implementation decisions
+
+- **`uv venv --python 3.12`** chosen over system python (Bazzite 43 has Python 3.14.3 which is too new for some wheels, and PEP 668 blocks `pip install` on immutable OS anyway)
+- **`--structured-outputs-config.backend xgrammar`** as the default vLLM backend (fallback: outlines)
+- **Gemini gets native video via `Part.from_uri` or inline base64**, vLLM models get pre-decoded frames via torchcodec (decoder asymmetry documented in the [HF vs vLLM concept](../concepts/hf-vs-vllm-for-video.md))
+- **Reasoning-first schema ordering** as the default, answer-first only in the smoke test's ordering variant
+- **Judge temperature 0.7, 3 samples, mean aggregation** per the literature (arXiv:2506.13639)
+- **Secondary judge non-negotiable** on 20% subset — Gemini judging Gemini targets needs bias detection
+- **`--phase` flag** on `harness.py` so laptop and RunPod runs can be split cleanly and merged afterward
+
+### Machine interrogation findings (for the record)
+
+```
+Hardware: Bazzite 43 Kinoite, Fedora 43 base
+  GPU: NVIDIA GeForce RTX 4090 24 GB (driver 595, CUDA 13.2)
+  CPU: Ryzen 7 7800X3D (8c/16t)
+  RAM: 124 GB (48 GB used, 76 GB available)
+  Disk: 930 GB (827 GB used, 96 GB free — tight)
+
+System python: 3.14.3 (too new for vllm wheels — use uv venv)
+Pre-installed: torch 2.11.0+cu130, transformers 4.57.6, pydantic 2.12.5
+CLI tools: direnv, gcloud, uv, ffmpeg, tmux, gh, jq, git — all present
+
+HF cache: 252 GB at ~/.cache/huggingface/, includes:
+  - datasets--anaisleila--computer-use-data-psai  ← already cached!
+  - models--allenai--Molmo2-8B                     ← already cached!
+  - models--allenai--Molmo2-4B
+  - models--google--gemma-4-26B-A4B-it             ← already cached! (BF16)
+  - models--cyankiwi--gemma-4-26B-A4B-it-AWQ-4bit  ← already cached! (fits 4090)
+  - models--google--gemma-4-E2B-it
+  - (plus Gemma 2/3 family, Molmo 7B-D)
+  NOT cached: google/gemma-4-31B-it (the only one we need to download)
+
+Sibling projects in ~/Projects: molmo-video-analyzer (has computer-use data dir +
+  experiments exp-030/031/032), turboquant-vllm, vllm, vllm-kt, gepa-adk, etc.
+```
+
+**Verdict**: this machine could run ~80% of the study without RunPod at all. RunPod is needed only for Gemma 4-31B dense. This is the basis for the laptop-first execution plan.
+
+### Files created
+
+**Runbooks** (8 pages): `00-runbook-order.md`, `01-direnv-gcp-setup.md`, `02-runpod-pod-bootstrap.md`, `02a-laptop-dev-alternative.md`, `03-dataset-sampling.md`, `04-vllm-serving.md`, `05-smoke-test.md`, `06-harness-execution.md`, `07-judge-scoring.md`
+
+**Scripts** (1 file committed, 3 more to be created on first run): `scripts/schema.py`. The smoke_test.py / harness.py / judge_scoring.py scripts are specified inline in their respective runbooks and get created when the runbook is first executed.
+
+### Index updates
+
+- `wiki/index.md` — Runbooks section populated with all 8 runbook links + Scripts section listing the code files
+
+### Still pending
+
+**Nothing pending for the kt itself.** The research + methodology + runbook layers are all complete. Remaining work is **execution**:
+
+1. Actually run the 8-runbook sequence and collect data
+2. Fill in the `## Results` and `## Findings` sections of the study page
+3. Maybe write the TQ video quality impact follow-up study (runbooks for that are still a stub)
+4. Update the `molmo-video-analyzer` project with the findings and merge back
+
 ## [2026-04-10] ingest | Structured output quality literature + Pydantic compatibility
 
 Sixth research batch. Targeted at tier-2 primitives that were flagged but not load-bearing in earlier batches. Agent tool hung on two of three launches — completed with targeted fetches + knowledge-based synthesis for the missing pieces.
