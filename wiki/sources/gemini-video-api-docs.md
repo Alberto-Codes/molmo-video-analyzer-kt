@@ -107,4 +107,4 @@ Alternatives:
 
 - [Gemini entity page](../entities/gemini.md)
 - [direnv + GCP setup runbook](../runbooks/direnv-gcp-setup.md) (pending)
-- [Molmo 2 blog](molmo2-blog.md) — claims to beat "Gemini 3 Pro" on video tracking; naming ambiguity to resolve
+- [Molmo 2 blog](molmo2-blog.md) — claims to beat Gemini 3 Pro on video tracking. **Naming resolved** (see [Gemini entity](../entities/gemini.md)): Gemini 3 Pro was a distinct preview model, discontinued on Vertex AI on 2026-03-26. Gemini 3.1 Pro is the successor.

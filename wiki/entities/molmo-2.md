@@ -178,12 +178,22 @@ On RTX 4090: 4B is the safe choice, 8B is possible with shorter contexts. The `.
 
 ## Connections
 
+### Sources
 - [Molmo 2 HF card notes](../sources/molmo2-hf-card.md) — raw fetch summary
 - [Molmo 2 blog post notes](../sources/molmo2-blog.md) — the release announcement claims
-- [Video tokenization](../concepts/video-tokenization.md) — how VLMs convert frames to tokens (pending)
-- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — the comparison that's the reason this wiki exists (pending)
-- [Gemma 4](gemma-4.md) — the open competitor
-- [Gemini](gemini.md) — the closed frontier baseline
+- [Molmo 2 paper (arXiv:2601.10611)](../sources/molmo2-paper.md) — full methodology, exact video tracking numbers
+
+### Related entities
+- [Gemma 4](gemma-4.md) — the open competitor (Google's family)
+- [Gemini](gemini.md) — the closed frontier baseline, including the discontinued Gemini 3 Pro the paper tested against
+- [LiteLLM](litellm.md) — the transport layer used to call Molmo 2 via `hosted_vllm/` prefix in the study
+
+### Concepts
+- [Video tokenization](../concepts/video-tokenization.md) — how Molmo 2 gets to ~81 tokens/frame via SigLIP 2 pooling
+- [HF transformers vs vLLM for video](../concepts/hf-vs-vllm-for-video.md) — **Molmo 2 video is vLLM-only** (no HF `model_doc` on main)
+
+### Studies
+- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — the comparison that's the reason this wiki exists
 
 ## Open questions for the study
 

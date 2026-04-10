@@ -199,7 +199,7 @@ Alberto's `../molmo-video-analyzer` uses **Google ADK** for agent pipelines and 
 - [Gemini entity](../entities/gemini.md) — closed-API only, separate surface
 - [Video tokenization concept](video-tokenization.md) — how each model counts tokens from frames (complementary to this page's "how each framework extracts frames")
 - [HF + vLLM tech stack raw notes](../../raw/hf-vllm-video-tech-stack.md) — full extraction with URLs and code references
-- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — pending; will use this page to justify the inference stack choice
+- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — methodology draft uses HF transformers for Gemma 4, vLLM for Molmo 2, Vertex AI for Gemini, with torchcodec pre-decoding as the decoder-equalization strategy
 
 ## Open questions
 

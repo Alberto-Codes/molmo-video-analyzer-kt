@@ -90,7 +90,7 @@ Query-driven frame selection: 50% global + 50% local top-scoring frames. Matches
 - [Molmo 2 blog source](molmo2-blog.md) — release announcement with the marketing framing
 - [Gemini entity](../entities/gemini.md) — the models the paper compares against, including the discontinued Gemini 3 Pro
 - [Video tokenization concept](../concepts/video-tokenization.md) — cross-model comparison of frame budgets
-- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — pending
+- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — methodology draft testing Molmo 2-8B against current Gemini frontier on computer-use video (the paper's Gemini 3 Pro target is discontinued, so the study pivots to Gemini 3.1 Pro + 2.5 Flash)
 
 ## Open questions this source closes
 

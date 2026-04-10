@@ -160,12 +160,21 @@ These decoders may produce slightly different frame content on VFR computer-use 
 
 ## Connections
 
-- [Gemini entity](gemini.md) — models we call via the `vertex_ai/` prefix
-- [Molmo 2 entity](molmo-2.md) — uses `hosted_vllm/` prefix, needs frame-pre-decode workaround
-- [Gemma 4 entity](gemma-4.md) — uses `hosted_vllm/` prefix, same workaround
-- [Google ADK entity](google-adk.md) — composes LiteLLM via `google.adk.models.lite_llm.LiteLlm` wrapper
-- [HF vs vLLM for video](../concepts/hf-vs-vllm-for-video.md) — decoder-backend discussion
+### Related entities
+- [Gemini](gemini.md) — models we call via the `vertex_ai/` prefix (2.5 Flash, 2.5 Pro, 3.1 Pro)
+- [Molmo 2](molmo-2.md) — uses `hosted_vllm/` prefix, needs frame-pre-decode workaround because vLLM's Molmo 2 registry entry is `T + I+ / V` (mixed image+video in one request not supported)
+- [Gemma 4](gemma-4.md) — uses `hosted_vllm/` prefix, same frame-pre-decode workaround (vLLM's Gemma 4 video path is in code but not in the supported-models docs table)
+- [Google ADK](google-adk.md) — composes LiteLLM via `google.adk.models.lite_llm.LiteLlm` wrapper (with a known file_uri passthrough bug we work around)
+
+### Concepts
+- [HF vs vLLM for video](../concepts/hf-vs-vllm-for-video.md) — decoder-backend discussion; torchcodec pre-decode feeds into LiteLLM's `image_url` content blocks
+- [Video tokenization](../concepts/video-tokenization.md) — frame budgets that flow through LiteLLM unchanged
+
+### Studies
 - [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — where this all runs
+
+### Sources
+- [litellm-adk-integration raw notes](../../raw/litellm-adk-integration.md) — full provider+auth+video extraction
 
 ## Open questions
 

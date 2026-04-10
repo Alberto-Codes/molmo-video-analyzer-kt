@@ -108,7 +108,7 @@ for row in selected:
     )
 ```
 
-Actual field names TBD — need to look at the parquet schema first. But the pattern is: **metadata streaming + selective file download** rather than full clone.
+**Actual parquet field names are an open question** (flagged below) — need to inspect the schema before this code works verbatim. The pattern is correct regardless: **metadata streaming + selective file download** rather than full 49 GB clone.
 
 ## Connections
 

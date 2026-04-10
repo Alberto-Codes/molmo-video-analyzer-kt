@@ -288,3 +288,80 @@ Runbooks (all needed before execution):
 - [ ] `runbooks/harness-execution.md` — how to run the pandas + LiteLLM loop + judge scoring + analysis
 
 Once those land and a psai manifest is frozen, the first pass can execute.
+
+## [2026-04-10] lint | Cross-reference pass + stale-claim sweep
+
+First health check after three ingest batches. Ran it before writing runbooks so the primitives are clean before any execution-layer work.
+
+### Files checked
+
+17 wiki content pages (3 studies/concepts/sources dirs) + index + log + overview. Used ripgrep for link extraction, frontmatter checks, and stale-marker detection.
+
+### What was found
+
+**Stale claims (4 instances)** — statements that were true when written but have since been superseded by newer ingests:
+
+1. `sources/gemini-video-api-docs.md:110` — "naming ambiguity to resolve" for Gemini 3 Pro. **Resolved in the second batch** (paper and Vertex docs confirmed 3 Pro and 3.1 Pro are distinct, and 3 Pro was discontinued 2026-03-26). Updated to point at the Gemini entity's resolution section.
+2. `sources/molmo2-blog.md` — had a full "Naming ambiguity to resolve" section listing three hypotheses. Rewritten as "Naming — RESOLVED" section with the actual outcome (they're distinct, 3 Pro discontinued, study pivots from reproduction to current-frontier comparison).
+3. Multiple "(pending)" markers next to links to concept/study pages that now exist: `entities/molmo-2.md`, `entities/gemma-4.md`, `entities/gemini.md`, `concepts/video-tokenization.md`, `concepts/hf-vs-vllm-for-video.md`, `sources/molmo2-paper.md`, `sources/molmo2-blog.md`. All replaced with substantive one-line descriptions of the target page's current content.
+4. `entities/computeruse-data-psai.md` — inline "TBD" marker for parquet field names. Rephrased as a proper open-question reference. Legitimate unknown retained in the Open Questions section.
+
+**Missing cross-references (5 entity pages)** — pages whose Connections sections were thin. Restructured all entity Connections into subsections (Sources / Related entities / Concepts / Studies / Runbooks) and filled in missing cross-links:
+
+- `entities/molmo-2.md` — added link to Molmo 2 paper source (was only in frontmatter), added LiteLLM entity cross-link (previously missing), added HF vs vLLM concept cross-link (calls out that Molmo 2 video is vLLM-only)
+- `entities/gemma-4.md` — added HF vs vLLM concept cross-link (calls out the Gemma 4 video-in-code-not-docs status), added LiteLLM entity cross-link, added note about `gemma4_mm.py` in the concept connection
+- `entities/gemini.md` — added HF vs vLLM concept cross-link (server-side decoder asymmetry), added LiteLLM entity cross-link, added Video tokenization cross-link (media_resolution dial details)
+- `entities/litellm.md` — added explicit cross-links to all three model families (Molmo 2, Gemma 4, Gemini) in Connections section; they were referenced in the body but not in the list
+- `entities/google-adk.md` — added cross-links to LiteLLM, Molmo 2, Gemma 4, Gemini in Connections; added explicit "External references" subsection for the downstream molmo-video-analyzer project
+
+**Frontmatter check**: all 17 wiki content pages have consistent `title`, `type`, `tags`, `created`, `updated` fields. Source pages have appropriate `source_type`, `authors`, `date`, `url`/`urls`, `raw` fields. Minor cosmetic variation (`url` vs `urls` — one source has two URLs so uses a list) is acceptable and not worth normalizing.
+
+**Orphan check**: no orphans. All wiki pages have inbound links from either the index, the study methodology, or multiple other pages.
+
+**Contradiction check**: three potential contradictions resolved by clarification rather than change:
+- `molmo-2.md` says "4B is the RTX 4090 sweet spot"; study picks 8B. Not contradictory — study uses H100 for the larger models, and the study page explains why 4B is skipped for the first pass (nearly identical benchmark scores, not worth the extra runs). Kept as-is.
+- `gemini.md` treats 2.5 Pro as a primary target in the pricing table; study skips 2.5 Pro as a tested model BUT uses it as the judge. The two roles (target vs judge) are distinct. The study page already calls this out in the LLM-as-judge section. Not a contradiction.
+- Molmo 2 token cost per frame: consistent at ~81 across all pages after the second-batch paper update. No action needed.
+
+**Remaining legitimate `(pending)` markers** (kept as-is): three references to runbook pages that genuinely don't exist yet (`runbooks/direnv-gcp-setup.md`). Will clear when the runbook batch lands.
+
+### Concepts flagged as "important but lacking a page"
+
+Per the lint workflow in CLAUDE.md, noting these for potential future expansion (not blockers):
+
+1. **LLM-as-judge methodology** — heavily used in the study page, no standalone concept page. Could become `concepts/llm-as-judge.md` if the study expands to multiple judging strategies or if LLM-as-judge becomes a cross-study methodology.
+2. **SigLIP 2** — referenced as Molmo 2's vision encoder; could become an entity page if we track multiple VLMs using it.
+3. **Decoder equalization strategy** — referenced in the hf-vs-vllm concept, could become a standalone concept if the study's decoder asymmetry becomes a broader methodology point.
+
+None of these are blockers for the first study pass. Adding them would be "expansion work" rather than "fix the wiki" work.
+
+### Data gaps flagged (genuine unknowns, not bugs)
+
+1. **psai clip duration distribution** — not published on the dataset card. Must `ffprobe` ~50 random samples before committing to the 20-clip manifest. Documented in `entities/computeruse-data-psai.md` Open Questions.
+2. **psai parquet schema field names** — the access-pattern code in the entity page uses placeholder field names (`difficulty`, `dom_available`, `is_duplicate`, `video_path`). Real names TBD until schema inspection.
+3. **Gemini 3 Pro archival endpoint** — discontinued 2026-03-26 but unclear whether Google retains an archival endpoint for reproducibility. Probably none, but worth verifying before claiming "non-reproducible" as a final statement.
+4. **`hosted_vllm/` URI scheme support** — LiteLLM's `file` content block with `https://` URIs vs `gs://` only — affects whether the study needs GCS upload in the loop. Documented in `entities/litellm.md` Open Questions.
+
+### Files modified
+
+- `wiki/sources/gemini-video-api-docs.md` — naming ambiguity note rewritten
+- `wiki/sources/molmo2-blog.md` — full "Naming — RESOLVED" section replaces the open-question section
+- `wiki/sources/molmo2-paper.md` — "(pending)" markers removed, replaced with current-state descriptions
+- `wiki/entities/molmo-2.md` — Connections restructured into subsections, cross-links added
+- `wiki/entities/gemma-4.md` — same
+- `wiki/entities/gemini.md` — same
+- `wiki/entities/litellm.md` — same
+- `wiki/entities/google-adk.md` — same
+- `wiki/entities/computeruse-data-psai.md` — TBD inline marker rephrased as open question
+- `wiki/concepts/video-tokenization.md` — stale "(pending)" removed
+- `wiki/concepts/hf-vs-vllm-for-video.md` — same
+
+### State of the wiki after the lint
+
+- 17 content pages + index + log + overview
+- 8 raw files
+- Zero stale "pending" claims about existing pages
+- Zero broken internal links (runbook links are documented as genuinely pending)
+- Zero contradictions
+- All entity pages have structured Connections with Sources / Related entities / Concepts / Studies subsections
+- Ready for runbook writing + first study pass execution

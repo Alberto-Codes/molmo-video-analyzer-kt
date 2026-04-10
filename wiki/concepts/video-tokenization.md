@@ -104,7 +104,7 @@ Three options, each with tradeoffs:
 - [Gemini entity](../entities/gemini.md) — per-model dial details and `media_resolution` enum
 - [Molmo 2 paper source](../sources/molmo2-paper.md) — arXiv:2601.10611 extraction
 - [HF transformers vs vLLM for video](hf-vs-vllm-for-video.md) — how the decoder backend affects which frames you actually see
-- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — pending; study methodology will use this concept page to justify the frame budget choice
+- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — methodology draft pins all models at 1 FPS × 32 frames max; the study page references this concept to justify the choice
 
 ## Open questions
 

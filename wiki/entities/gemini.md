@@ -177,11 +177,23 @@ All budgets well under $5. **Not budget-constrained for any Gemini variant.** St
 
 ## Connections
 
-- [Gemini video API docs notes](../sources/gemini-video-api-docs.md) — raw fetch summary
-- [Molmo 2](molmo-2.md) — the open model that claims to beat Gemini 3 Pro on video tracking
-- [Gemma 4](gemma-4.md) — Google's own open-weights offering (same org, different position)
-- [direnv + GCP setup runbook](../runbooks/direnv-gcp-setup.md) — pending
-- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — pending
+### Sources
+- [Gemini video API docs notes](../sources/gemini-video-api-docs.md) — raw fetch summary for AI Studio + Vertex AI video understanding docs
+
+### Related entities
+- [Molmo 2](molmo-2.md) — the open model that claims to beat Gemini 3 Pro on video tracking (discontinued model; see naming resolution above)
+- [Gemma 4](gemma-4.md) — Google's own open-weights offering (same org, different position — Gemma 4 is image-first with video bolted on, Gemini is video-native)
+- [LiteLLM](litellm.md) — the transport layer used to call Gemini via `vertex_ai/` prefix in the study
+
+### Concepts
+- [Video tokenization](../concepts/video-tokenization.md) — Gemini 3 defaults to 70 tokens/frame (4× cheaper than Gemini 2.5's 258); the `media_resolution` dial has only 2 effective states (70 or 280)
+- [HF transformers vs vLLM for video](../concepts/hf-vs-vllm-for-video.md) — Gemini is the closed API surface; decoder runs server-side at Google, unlike open models where we control the decoder client-side
+
+### Studies
+- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — tests Gemini 2.5 Flash + Gemini 3.1 Pro against Molmo 2 and Gemma 4
+
+### Runbooks (pending)
+- direnv + GCP setup runbook — pending; will cover `gcloud auth application-default login` + `VERTEXAI_PROJECT/LOCATION` env vars
 
 ## Open questions for the study
 

@@ -136,11 +136,20 @@ pip install -U transformers torch torchvision torchcodec librosa accelerate
 
 ## Connections
 
-- [Gemma 4 HF cards notes](../sources/gemma4-hf-cards.md) — raw fetch summary
-- [Molmo 2](molmo-2.md) — the open competitor (native video, smaller family)
+### Sources
+- [Gemma 4 HF cards notes](../sources/gemma4-hf-cards.md) — raw fetch summary for all four variants
+
+### Related entities
+- [Molmo 2](molmo-2.md) — the open competitor (native video training, smaller family)
 - [Gemini](gemini.md) — the closed frontier from the same org (Google DeepMind)
-- [Video tokenization](../concepts/video-tokenization.md) — how VLMs convert frames to tokens (pending)
-- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — the comparison study (pending)
+- [LiteLLM](litellm.md) — the transport layer used to call Gemma 4 via `hosted_vllm/` prefix in the study
+
+### Concepts
+- [Video tokenization](../concepts/video-tokenization.md) — how Gemma 4 allocates 70 soft tokens/frame and caps at 32 frames
+- [HF transformers vs vLLM for video](../concepts/hf-vs-vllm-for-video.md) — **Gemma 4 video works on both** frameworks; HF transformers has `Gemma4VideoProcessor`, vLLM has `gemma4_mm.py` in code but not yet in the supported-models docs table
+
+### Studies
+- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — tests Gemma 4-26B A4B MoE + Gemma 4-31B dense against Molmo 2 and Gemini
 
 ## Open questions for the study
 

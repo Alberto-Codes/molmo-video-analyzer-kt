@@ -64,23 +64,19 @@ The **"beats Gemini 3 Pro on video tracking"** claim is the single most conseque
 If the claim holds: Molmo 2 is the default open choice for any computer-use perception pipeline.
 If the claim fails on screen recordings: understanding *why* (training distribution? UI vocabulary? temporal reasoning?) is itself a research contribution.
 
-## Naming ambiguity to resolve
+## Naming — RESOLVED
 
-The blog says "Gemini 3 Pro". Vertex AI's current lineup has:
-- Gemini 3.1 Pro (preview)
-- Gemini 3 Flash (preview)
-- Gemini 3.1 Flash-Lite (preview)
+**Gemini 3 Pro and Gemini 3.1 Pro are distinct, sequential models.** Gemini 3 Pro (the target of this claim) was a preview on Vertex AI, **discontinued on 2026-03-26**. Gemini 3.1 Pro is the successor, released 2026-02-19, with different strengths (much stronger on reasoning, unchanged on video per published benchmarks).
 
-There's no "Gemini 3 Pro" (without the .1). Either:
-- (a) Molmo 2 tested against an earlier Gemini 3 Pro that's since been renamed to 3.1 Pro
-- (b) "Gemini 3 Pro" is Ai2 shorthand that maps to 3.1 Pro
-- (c) Gemini 3 Pro is a separate, non-3.1 model not currently on Vertex AI surfaces
+Confirmed via two sources:
+1. The [Molmo 2 paper (arXiv:2601.10611)](molmo2-paper.md) uses the literal string "Gemini 3 Pro" with citation [45]. Exact video tracking numbers are on the paper source page.
+2. Vertex AI docs list Gemini 3 Pro and Gemini 3.1 Pro as separate SKUs with separate pricing and deprecation timelines — see [Gemini entity](../entities/gemini.md) for the full family breakdown.
 
-**Action for the study**: check the Molmo 2 paper (if it documents the exact Gemini variant tested) and confirm which Gemini model the claim targets before running head-to-head.
+**Consequence for the study**: the Molmo 2 claim is **non-reproducible** in 2026-Q2 because the target model is gone. The [VLM computer-use study](../studies/vlm-computer-use-comparison.md) pivots from "reproduce Ai2's claim" to "compare Molmo 2 to the CURRENT Gemini frontier on computer-use video specifically".
 
 ## Connections
 
 - [Molmo 2 entity page](../entities/molmo-2.md)
 - [Molmo 2 HF cards source](molmo2-hf-card.md)
 - [Gemini entity page](../entities/gemini.md) — the baseline the claim is made against
-- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — the study that tests this claim (pending)
+- [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — methodology draft; acknowledges the Gemini 3 Pro target is discontinued and pivots to testing Molmo 2 against the current Gemini frontier on computer-use specifically

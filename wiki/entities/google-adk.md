@@ -124,10 +124,20 @@ The eval framework's trajectory metrics are well-matched to those production use
 
 ## Connections
 
-- [LiteLLM](litellm.md) — the transport layer ADK wraps, and the layer we use directly in this study
-- [Gemini entity](gemini.md) — ADK's native client target
+### Related entities
+- [LiteLLM](litellm.md) — the transport layer ADK wraps via `google.adk.models.lite_llm.LiteLlm`; the layer we use directly in this study to avoid the file_uri bug
+- [Gemini](gemini.md) — ADK's native client target (via `google-genai` SDK, not LiteLLM)
+- [Molmo 2](molmo-2.md) — testable through ADK's LiteLlm wrapper in principle, blocked by adk-python #4112 in practice
+- [Gemma 4](gemma-4.md) — same as Molmo 2
+
+### Studies
 - [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — the study that decided to skip ADK's eval framework and use a direct LiteLLM harness instead
-- Alberto's [`../molmo-video-analyzer`](https://github.com/Alberto-Codes/molmo-video-analyzer) — the downstream project that uses ADK in production for agent orchestration (where ADK earns its place)
+
+### Sources
+- [litellm-adk-integration raw notes](../../raw/litellm-adk-integration.md) — full ADK eval framework analysis
+
+### External references
+- [`../molmo-video-analyzer`](https://github.com/Alberto-Codes/molmo-video-analyzer) — Alberto's downstream project that uses ADK in production for agent orchestration (where ADK earns its place; different use case from this comparison study)
 
 ## Open questions
 
