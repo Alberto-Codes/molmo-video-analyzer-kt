@@ -15,21 +15,34 @@ The closed frontier VLM line from Google DeepMind. Unlike Molmo 2 and Gemma 4 (b
 
 Per the Vertex AI docs:
 
-| Model | Video | Status | Tokens/frame (default) |
-|---|:---:|---|---:|
-| **Gemini 3.1 Pro** | ✓ | preview | **70** |
-| **Gemini 3 Flash** | ✓ | preview | 70 |
-| **Gemini 3.1 Flash-Lite** | ✓ | preview | 70 |
-| **Gemini 2.5 Pro** | ✓ | **GA** | 258 |
-| **Gemini 2.5 Flash** | ✓ | **GA + preview** | 258 |
-| **Gemini 2.5 Flash-Lite** | ✓ | GA + preview | 258 |
-| **Gemini 2.0 Flash Live** | ✓ | preview | — |
+| Model | Video | Status | Tokens/frame (default) | Context |
+|---|:---:|---|---:|---:|
+| **Gemini 3.1 Pro** | ✓ | preview (current) | **70** | 1,048,576 |
+| **Gemini 3 Flash** | ✓ | preview | 70 | 1,048,576 |
+| **Gemini 3.1 Flash-Lite** | ✓ | preview | 70 | 1,048,576 |
+| ~~**Gemini 3 Pro**~~ | ~~✓~~ | **DISCONTINUED 2026-03-26** | 70 | 1,048,576 |
+| **Gemini 2.5 Pro** | ✓ | **GA** | 258 | 1,048,576 |
+| **Gemini 2.5 Flash** | ✓ | **GA** | 258 | 1,048,576 |
+| **Gemini 2.5 Flash-Lite** | ✓ | GA (cheapest tier) | 258 | 1,048,576 |
+| **Gemini 2.0 Flash Live** | ✓ | preview | — | — |
 
 Gemini 3 tier (3.1 Pro, 3 Flash, 3.1 Flash-Lite) are all in **preview**. Preview APIs can change behavior without notice — a risk if a study takes weeks to run.
 
-Gemini 2.5 tier (Pro, Flash, Flash-Lite) are **GA** and stable. Gemini 2.5 Flash is the default recommendation for a reproducible study.
+Gemini 2.5 tier (Pro, Flash, Flash-Lite) are **GA** and stable.
 
-**Gemini 3 Pro** (not 3.1 Pro) is the variant Molmo 2's blog specifically claims to "beat by a wide margin" on video tracking. This study should test that claim — but Gemini 3 Pro is not in the Vertex AI list above, only Gemini 3.1 Pro. Need to verify whether "Gemini 3 Pro" is Molmo 2's shorthand for "Gemini 3.1 Pro" or refers to an earlier/different variant. **Flagged as a naming ambiguity worth resolving before the study runs.**
+## ⚠️ Gemini 3 Pro vs Gemini 3.1 Pro — naming RESOLVED
+
+**These are distinct, sequential models — not aliases.** Resolved via Vertex AI docs 2026-04-10:
+
+- **Gemini 3 Pro** (the preview): had its own Vertex model page, its own pricing row, its own benchmark numbers (**Video-MMMU 87.6%, ranked #1**). Released late 2025. **Discontinued on Vertex AI on 2026-03-26.** Google directs all users to Gemini 3.1 Pro.
+- **Gemini 3.1 Pro**: released **February 19, 2026**. Positioned as "Google's most advanced reasoning Gemini model", adds `thinking_level=MEDIUM`, ~15% improvement over 3 Pro on reasoning (ARC-AGI-2 77.1% vs ~38% for 3 Pro). VideoMME ~87.2% (community).
+
+**Implications for this study**:
+
+1. **The Molmo 2 paper tested against Gemini 3 Pro (now discontinued), not 3.1 Pro.** The paper was frozen before 3.1 Pro was released. See [Molmo 2 paper source](../sources/molmo2-paper.md) for the exact benchmark table.
+2. **We cannot reproduce the Molmo 2 claim** because Gemini 3 Pro no longer exists on the Vertex AI surface. Any head-to-head we run is against **a different (newer, reasoning-stronger)** Gemini model.
+3. **The study has to pivot**: instead of "can we reproduce Ai2's claim", the honest framing becomes "how does Molmo 2-8B compare to the CURRENT Gemini frontier on computer-use video?" Gemini 3.1 Pro and Gemini 2.5 Pro are the practical baselines.
+4. **On reasoning benchmarks, Gemini 3.1 Pro is substantially stronger than 3 Pro** (ARC-AGI-2 doubles). Video tracking is not reasoning, so it's unclear whether 3.1 is also stronger on video — possibly not, given no published video improvement. Worth explicit acknowledgment in the study methodology.
 
 ## Video constraints
 
@@ -42,22 +55,28 @@ Gemini 2.5 tier (Pro, Flash, Flash-Lite) are **GA** and stable. Gemini 2.5 Flash
 
 Gemini supports both the visual and audio streams of a video simultaneously — a unique capability vs Molmo 2 (vision-only) and Gemma 4 26B/31B (also vision-only). For computer-use videos with narrated screen recordings, Gemini can process the narration; the open models cannot without a separate Whisper pass.
 
-## Token cost
+## Token cost (`media_resolution` dial)
 
-| Model tier | Default resolution | Low resolution | Audio |
-|---|---:|---:|---:|
-| Gemini 3.1 | **70 tokens/frame** | (not specified) | 32 tokens/sec |
-| Gemini 2.5 | **258 tokens/frame** | 66 tokens/frame | 32 tokens/sec |
+| `media_resolution` value | Gemini 3.x tokens/frame | Gemini 2.5 tokens/frame |
+|---|---:|---:|
+| `MEDIA_RESOLUTION_HIGH` | 280 | — (not available on 2.5) |
+| `MEDIA_RESOLUTION_MEDIUM` | 70 | — |
+| `MEDIA_RESOLUTION_LOW` | 70 | 66 |
+| `MEDIA_RESOLUTION_UNSPECIFIED` (default) | **70** | **258** |
 
-At the default 1 FPS:
-- **Gemini 3.1**: ~70 tokens/sec video + 32 tokens/sec audio = ~102 tokens/sec
-- **Gemini 2.5**: ~258 tokens/sec video + 32 tokens/sec audio = ~290 tokens/sec
+**Gemini 3 defaults to ~4× cheaper per frame than Gemini 2.5** — the biggest video cost reduction in the Gemini 3 era. On Gemini 3, `MEDIUM`/`LOW`/`UNSPECIFIED` all produce 70 tok/frame; **only `HIGH` gives the 280 tok/frame bump**. The dial effectively has two states (70 vs 280), not three.
+
+**Audio**: **32 tokens per second**, independent of video resolution.
+
+**At the default 1 FPS sampling**:
+- Gemini 3.x: ~70 tokens/sec video + 32 tokens/sec audio = ~102 tokens/sec
+- Gemini 2.5: ~258 tokens/sec video + 32 tokens/sec audio = ~290 tokens/sec
 
 **A 60-second clip**:
-- Gemini 3.1: ~6,000 tokens (video+audio)
+- Gemini 3.x: ~6,000 tokens (video+audio)
 - Gemini 2.5: ~17,000 tokens (video+audio)
 
-Cheap. A 30-clip study is under a dollar on Gemini 2.5 Flash.
+Cheap. A 30-clip study is well under $1 on Gemini 2.5 Flash.
 
 ## File size limits
 
@@ -123,14 +142,26 @@ print(response.text)
 
 Video can also be passed inline via `Part.from_bytes(video_bytes, mime_type="video/mp4")` if the clip is under 100 MB. Or via the File API for mid-sized files.
 
-## Pricing (not fetched — flagged for later)
+## Pricing (resolved per-model)
 
-The docs link to pricing pages but don't embed numbers. For the study, the relevant unknowns:
-- Per-input-token cost for Gemini 2.5 Flash vs 2.5 Pro
-- Per-input-token cost for Gemini 3.1 Pro (preview)
-- Any free quota on AI Studio that could absorb the whole study
+| Model | Input (text/image/video) | Audio input | Output |
+|---|---:|---:|---:|
+| **Gemini 2.5 Flash-Lite** | $0.10/1M | $0.30/1M | $0.40/1M |
+| **Gemini 2.5 Flash** | $0.30/1M | $1.00/1M | $2.50/1M |
+| **Gemini 2.5 Pro** | $1.25/1M ≤200K, $2.50/1M >200K | — | $10/1M ≤200K, $15/1M >200K |
+| **Gemini 3 Pro** (discontinued) | $2/1M ≤200K, $4/1M >200K | — | $12/1M ≤200K, $18/1M >200K |
+| **Gemini 3.1 Pro** | $2/1M ≤200K, $4/1M >200K | — | $12/1M ≤200K, $18/1M >200K |
 
-**Rough estimate from prior work**: Gemini 2.5 Flash is ~$0.075 / 1M input tokens. A 30-clip study at ~17k tokens/clip = ~500k tokens = **~$0.04 total input cost**. Negligible.
+**Cost of a 30-clip study** (60s clips, 2k output tokens each, no audio):
+
+| Model | Per-clip input | Per-clip cost | 30-clip cost |
+|---|---:|---:|---:|
+| 2.5 Flash-Lite | ~17k tok | ~$0.007 | ~$0.21 |
+| 2.5 Flash | ~17k tok | ~$0.010 | ~$0.30 |
+| 2.5 Pro | ~17k tok | ~$0.040 | ~$1.20 |
+| 3.1 Pro | ~6k tok | ~$0.036 | ~$1.10 |
+
+All budgets well under $5. **Not budget-constrained for any Gemini variant.** Study can run all four tiers for ~$3 total.
 
 ## Benchmarks on computer-use or screen recording
 

@@ -102,3 +102,108 @@ Closed frontier VLM. Ingested from AI Studio and Vertex AI video understanding d
 ### Cross-wiki note
 
 This ingest deliberately does NOT cite into `../vllm-kt`. Each wiki is self-contained. Some of the same facts (Molmo 2 with TurboQuant, Gemma 4 NIAH) appear in both wikis with different framings: vllm-kt frames them as TurboQuant validation data; this wiki frames them as prior evidence of model capability. Same facts, different lens.
+
+## [2026-04-10] ingest | Molmo 2 paper + Gemini per-model + HF vs vLLM tech stack
+
+Second primitive batch from parallel research agents. Three concurrent fetches landed (datasets research was canceled when the user added ADK/LiteLLM context to the scope — deferred to next batch).
+
+### Molmo 2 paper (arXiv:2601.10611) — the big findings
+
+Full extraction in `raw/molmo2-paper-arxiv-2601-10611.md`. Summary page at `wiki/sources/molmo2-paper.md`.
+
+**Five findings that reshape everything**:
+
+1. **Molmo 2's video tracking evaluation is natural-scene referring object segmentation** (MeViS, Ref-YT-VOS, Ref-DAVIS, ReasonVOS, Molmo2-Track). **ZERO computer-use / GUI / screen recording coverage.** Any Molmo 2 claim on computer-use video is domain-transfer, not a tested capability. This is the single most important caveat for the planned study.
+
+2. **Gemini naming resolved**: the paper tested against "Gemini 3 Pro" (exact string), which **Vertex AI discontinued on 2026-03-26** and replaced with Gemini 3.1 Pro. These are distinct, sequential models, not aliases. **The Molmo 2 claim is now non-reproducible** because the target model no longer exists on the Vertex AI surface. The study has to pivot from "reproduce Ai2's claim" to "compare Molmo 2 to the current Gemini frontier".
+
+3. **Molmo 2 token budget is now fully known**: 2 FPS default sampling (**double** Gemini/Gemma's 1 FPS default), 128 max frames standard / 384 long-context, **81 vision tokens/frame** (729 SigLIP 2 patches pooled via 3×3 attentional windows), 10,368-31,104 total vision budget, 36,864-65,536 max sequence length.
+
+4. **Exact Gemini 3 Pro comparison numbers** (J&F scores from the paper):
+   - Molmo2-Track overall: 56.2 vs 44.6
+   - MeViS (valid): 62.3 vs 42.5
+   - MeViS (valid-u): 70.8 vs 51.1
+   - Ref-YT-VOS (valid): 70.2 vs 55.0
+   - Ref-DAVIS (valid): 72.7 vs 66.6 (narrowest gap)
+   - ReasonVOS (valid): 65.8 vs 52.6
+   - Video pointing: 38.4 vs 20.0 F1
+
+5. **Vision encoder architectural detail beyond "SigLIP 2"**: So400m/14 at 384×384, 380M params, layer 25+19 feature concat (inherited from Molmo 1), 2×2 pooling for image / **3×3 for video**, single-crop video (vs up to 24 crops for image), SwiGLU MLP projection, **bidirectional vision attention (PrefixLM) requires SDPA not FlashAttention-2**. Implications: 384×384 encoder + single-crop video = **small UI text will be unreadable** on HD screen captures.
+
+**Also important**: SlowFast query-driven frame selection in Appendix E — 50% global + 50% local top-scoring frames, matches 224-frame accuracy with ~43% fewer vision tokens. Potentially useful for long computer-use clips where most frames are idle.
+
+### Gemini per-model video specs
+
+Full extraction in `raw/gemini-per-model-video-specs.md`. Updates to `wiki/entities/gemini.md`.
+
+- **Gemini 2.5 Flash (GA)**: 258 tok/frame default, 45-60 min max video, $0.30/1M input, released June 2025, discontinuation not before Oct 2026
+- **Gemini 2.5 Pro (GA)**: same video limits, $1.25-$2.50/1M tiered input, 8.4-hour audio cap, community VideoMME ~84.8%
+- **Gemini 2.5 Flash-Lite (GA)**: cheapest tier at $0.10/1M, identical video specs to 2.5 Flash
+- **Gemini 3 Pro (DISCONTINUED 2026-03-26)**: 70 tok/frame default, Video-MMMU **87.6%** (ranked #1), $2-$4/1M tiered input, explicit audio deprioritization. This is the model Molmo 2 tested against.
+- **Gemini 3.1 Pro (preview, Feb 2026)**: same pricing as 3 Pro, 70 tok/frame, community VideoMME ~87.2%, ARC-AGI-2 **77.1%** (2× Gemini 3 Pro's ~38% on reasoning), positioned as "most advanced reasoning Gemini model" not as a video upgrade
+
+**`media_resolution` dial**: on Gemini 3 the enum effectively has only 2 states (70 or 280 tok/frame), not 3. `HIGH` gives 280, everything else gives 70. On Gemini 2.5 the default is 258 and low is 66.
+
+**Pricing math for a 30-clip study**:
+- 2.5 Flash-Lite: ~$0.21
+- 2.5 Flash: ~$0.30
+- 2.5 Pro: ~$1.20
+- 3.1 Pro: ~$1.10
+
+Total for running all four: ~$3. Not budget-constrained.
+
+### HF transformers vs vLLM for video
+
+Full extraction in `raw/hf-vllm-video-tech-stack.md`. New concept page at `wiki/concepts/hf-vs-vllm-for-video.md`.
+
+**Critical model-coverage asymmetry**:
+
+- **Molmo 2 video is vLLM-only.** HF transformers has no `model_doc/molmo2.md` on main. vLLM has `Molmo2ForConditionalGeneration` for 4B/8B/O-7B with mode `T + I+ / V` (text+multi-image OR text+video, not mixed).
+- **Gemma 4 video works on both.** HF transformers has documented `Gemma4VideoProcessor`. vLLM has `Gemma4ForConditionalGeneration` fully implemented in `gemma4_mm.py` on main (`_VIDEO_MAX_FRAMES=32`, `_VIDEO_MAX_SOFT_TOKENS=70` per frame), but not yet in the published supported-models docs table — **code ships ahead of docs**.
+
+**Decoder backend difference matters**:
+
+- HF transformers uses `torchcodec` (hardware-accelerated, VFR-robust)
+- vLLM uses `cv2.VideoCapture` (fragile on VFR; has `--media-io-kwargs '{"video": {"frame_recovery": true}}'` to skip corrupt frames)
+- **Computer-use video is often VFR screen capture** — torchcodec is the better choice
+- **Decoder-equalization strategy**: decode once with torchcodec, save numpy arrays, feed identical frames to both frameworks. Removes decoder variance from the comparison.
+
+**`--limit-mm-per-prompt` nuance**: the rich JSON form (`{"count": 1, "num_frames": 32, "width": 640, "height": 640}`) only shapes dummy inputs for memory profiling. Does NOT resize at runtime. Runtime frame count comes from the model's HF processor config, not the CLI.
+
+**Pragmatic recommendation for the study**: use **HF transformers for Gemma 4 and Gemini**, **vLLM for Molmo 2** (no HF alternative). Decode once with torchcodec and feed pre-extracted arrays to equalize decoders. Reserve vLLM serving loops for throughput benchmarks or TurboQuant work in the sibling `vllm-kt` project.
+
+### LiteLLM + Google ADK + ADK evaluation framework
+
+User added these to the scope mid-batch. Deferred to next research round. Relevance:
+
+- **LiteLLM** could front all three model families (vLLM-served Molmo 2, vLLM-served Gemma 4, Vertex AI Gemini) with a single `litellm.completion()` API call
+- **Google ADK** is the orchestration layer `../molmo-video-analyzer` already uses for agent pipelines
+- **ADK evaluation framework** may be the right tool for the study's scoring/comparison, potentially replacing hand-rolled LLM-as-judge code
+
+Research on this + computer-use datasets (the batch that got canceled) is the next ingest round.
+
+### Files created / updated
+
+**New raw files**:
+- `raw/molmo2-paper-arxiv-2601-10611.md`
+- `raw/gemini-per-model-video-specs.md`
+- `raw/hf-vllm-video-tech-stack.md`
+
+**New wiki pages**:
+- `wiki/sources/molmo2-paper.md`
+- `wiki/concepts/video-tokenization.md`
+- `wiki/concepts/hf-vs-vllm-for-video.md`
+
+**Updated wiki pages**:
+- `wiki/entities/molmo-2.md` — token budget, vision encoder, exact benchmark numbers, domain mismatch flags
+- `wiki/entities/gemini.md` — per-model details, naming resolution, discontinuation warning, pricing math
+- `wiki/index.md` — catalogued new entries
+
+### Still pending (deferred to next batch)
+
+- **Computer-use dataset research** (the canceled subagent): OSWorld, UI-Vision, OpenCUA, ScreenAgent, computeruse-data-psai, Screen Content Video
+- **ADK + LiteLLM + ADK eval framework research** (added mid-batch)
+- **Study methodology page** (`wiki/studies/vlm-computer-use-comparison.md`) — the deliverable itself
+- **direnv + GCP runbook** — scaffolded via `.envrc.example`, needs a proper runbook page
+- **HF installation runbook** — torchcodec setup for RunPod H100 specifically
+- **Wiki correction in sibling vllm-kt** — the existing `vllm-kt/wiki/entities/molmo-2.md` has stale video tracking numbers; flagged in the Molmo 2 paper raw notes. Not a blocker for this kt; address when we next visit vllm-kt.

@@ -1,7 +1,7 @@
 ---
 title: "Molmo 2"
 type: entity
-tags: [molmo2, ai2, vlm, video, open-weights, pointing, tracking, siglip2, qwen3]
+tags: [molmo2, ai2, vlm, video, open-weights, pointing, tracking, siglip2, qwen3, arxiv-2601.10611]
 created: 2026-04-10
 updated: 2026-04-10
 sources: [molmo2-hf-card, molmo2-blog, molmo2-paper]
@@ -38,17 +38,16 @@ Molmo 2-O-7B is **Olmo-based** (Ai2's own LM) rather than Qwen3 — positioned a
 
 **Important**: the Qwen3-8B backbone means Molmo 2-8B inherits Qwen3's thinking-mode behavior. You **must** pass `enable_thinking=false` or equivalent, or the model burns its generation budget on internal `<think>...</think>` sequences with no visible output. This bit the author on Qwen3-4B during 2026-04-07 NIAH validation in the sibling `vllm-kt` project — the model scored 0/20 before the thinking flag was set. Same gotcha applies here.
 
-## Video input
+## Video input (resolved from paper arXiv:2601.10611)
 
-From the HF card and blog:
+The HF card was sparse on frame budgets. The arXiv paper ([source page](../sources/molmo2-paper.md)) closes the gap:
 
-- **Recommended max FPS for tracking**: `max_fps=8`
-- **Default FPS for video QA**: not explicitly stated (likely 1 FPS based on convention)
-- **Token cost per frame**: **not disclosed** on the card — needs source code inspection or paper read
-- **Max frames per request**: **not disclosed** — hard limit unclear, but bounded by `max_model_len / tokens_per_frame` in practice
-- **Max video duration**: not stated as an absolute — shapes itself to available context
-
-The sparse documentation on frame budgets is a real gap for reproducible comparison work. For a fair study we'll need to either measure token cost empirically (prompt with 1 frame, count tokens) or dig into the processor source.
+- **Default sampling rate**: **2 FPS** — *double* the Gemini/Gemma default of 1 FPS. This is important for fair comparison: running all three models at their defaults gives Molmo 2 twice the temporal resolution. Either match rates (drop Molmo 2 to 1 FPS) or acknowledge the asymmetry.
+- **Max frames**: **128 standard / 384 long-context** (via long-context SFT stage and long-context inference mode)
+- **Tokens per frame**: **~81 vision tokens/frame** (729 SigLIP patches pooled through a 3×3 attentional pooling window)
+- **Total vision budget**: 128 × 81 = **10,368 tokens** (standard) / 384 × 81 = **31,104 tokens** (long)
+- **Max sequence length**: **36,864** (4B/8B), **65,536** (O-7B)
+- **Recommended max FPS for tracking tasks**: `max_fps=8` (explicit in the HF card code comment)
 
 ```python
 # From the HF card — minimal video inference example
@@ -59,11 +58,41 @@ dict(
 )
 ```
 
+### SlowFast inference (Appendix E of the paper)
+
+Query-driven frame selection — 50% globally sampled frames + 50% local top-scoring frames. Matches full 224-frame accuracy with **~43% fewer vision tokens**. Falls back to periodic sampling when FPS ≥ 2.
+
+**Potentially useful for long computer-use clips** where most frames are idle. Worth investigating for the study if we want to run on clips longer than the 128-frame cap.
+
 ## Pointing and tracking
 
-Unique to Molmo 2 (vs Gemma 4 and Gemini) — the model produces **grounded outputs** with explicit 2D coordinates for identified objects. "Counting-by-pointing" is one of the headline capabilities. Multi-object tracking uses persistent IDs across frames.
+Unique to Molmo 2 (vs Gemma 4 and Gemini) — the model produces **grounded outputs** with explicit 2D coordinates for identified objects, normalized to **0-1000 coordinate space**. "Counting-by-pointing" is one of the headline capabilities. Multi-object tracking uses persistent IDs across frames.
 
 For a computer-use video study, this means Molmo 2 can in principle **point at UI elements** as part of its description ("the user clicked the button at (432, 280)"). Gemma 4 and Gemini describe actions textually without coordinate grounding. This is a **differentiator**, not just a benchmark footnote, and the study should exercise it.
+
+**Important caveat for UI work**: Molmo 2's training data is **natural video only** (Molmo2-VideoPoint: 650k instances from natural videos; Molmo2-VideoTrack: 15k queries from 3.6k natural clips). The pointing-at-UI capability is a domain-transfer claim, not a tested capability.
+
+## Vision encoder — full detail
+
+From the paper:
+
+- **Backbone**: SigLIP 2 So400m/14 at **384×384 input resolution**
+- **Size**: 380M params, 27 layers, 1152 hidden
+- **Patches**: 14×14, yielding 27×27 = **729 patches per frame**
+- **Feature extraction**: Concatenates layer 25 (3rd-to-last) + layer 19 (9th-to-last) ViT features (inherited from Molmo 1)
+- **Frame aggregation**: **Per-frame independent encoding.** No temporal conv, no cross-frame ViT attention. Temporal mixing happens only in the LLM via bidirectional attention over vision tokens (PrefixLM).
+- **Pooling**: Multi-headed attentional pooling with the mean of patches in each window as the query. **2×2 windows for images, 3×3 for video** (shared params).
+- **Image tiling**: K=8 training, **K=24 inference crops** (meaning a high-res image is split into 24 sub-tiles)
+- **Video tiling**: **single crop per frame** — no tiling for videos. **Further resolution loss** vs image input.
+- **Projection**: SwiGLU MLP; intermediate dim 9728 (4B), 12288 (8B), 100352 (O-7B)
+- **Attention implementation**: **Requires SDPA, not FlashAttention-2.** The bidirectional vision attention breaks FA-2's causal-only assumption.
+
+### Implications for computer-use video
+
+1. **384×384 encoder resolution is low for HD screen captures.** A 1920×1080 screen downscales ~5× linearly (~25× in pixel count). **Small UI text will be unreadable.**
+2. **Single-crop video** means you can't get high-resolution detail via tile-based upsampling the way you can for images.
+3. **SigLIP 2 was trained primarily on natural images** — cursors, menu state transitions, small font rendering are all out-of-distribution.
+4. **SDPA requirement** means no FlashAttention-2 speedups on these runs — expect slower inference than comparable open models of the same parameter count.
 
 ## Training data
 
@@ -77,7 +106,8 @@ The "open data" story is stronger than typical open-weights releases — Ai2 pub
 
 ## Benchmarks reported
 
-**15 academic benchmarks** (aggregate, from HF card):
+### 15 academic benchmarks (aggregate, from HF card)
+
 | Model | Avg | Notes |
 |---|---:|---|
 | Gemini 2.5 Flash | **66.7** | closed baseline |
@@ -88,14 +118,48 @@ The "open data" story is stronger than typical open-weights releases — Ai2 pub
 | Molmo 2-7B | 59.7 | older Molmo 2 |
 | InternVL3.5-4B | 53.4 | open competitor |
 
-**Narrative claims from the blog** (no exact numbers extracted):
-- Video tracking: **"beats proprietary systems like Gemini 3 Pro by a wide margin"**
+### Video tracking (from paper, now with exact numbers)
+
+Molmo 2-8B vs **Gemini 3 Pro** on referring object segmentation (J&F):
+
+| Benchmark | Molmo2-8B | Gemini 3 Pro | Delta |
+|---|---:|---:|---:|
+| MeViS (valid) | 62.3 | 42.5 | **+19.8** |
+| MeViS (valid-u) | 70.8 | 51.1 | +19.7 |
+| Ref-YT-VOS (valid) | 70.2 | 55.0 | +15.2 |
+| Ref-DAVIS (valid) | 72.7 | 66.6 | +6.1 |
+| ReasonVOS (valid) | 65.8 | 52.6 | +13.2 |
+| **Molmo2-Track overall** | **56.2** | **44.6** | **+11.6** |
+
+**Video pointing**: 38.4 vs 20.0 F1.
+
+The "beats Gemini 3 Pro by a wide margin" headline refers to MeViS and Molmo2-Track; Ref-DAVIS is a narrower win. The evaluation uses SAM 2 as a conversion layer (Molmo 2 outputs point tracks, SAM 2 converts to masks, J&F computed against mask ground truth).
+
+**⚠️ CRITICAL CAVEAT ON THIS CLAIM**: All five benchmarks are **natural-scene referring object segmentation** — zero computer-use / GUI / screen recording in the paper's evaluation. The claim does NOT transfer to computer-use video by construction; it has to be re-tested.
+
+**⚠️ ADDITIONAL CAVEAT**: Gemini 3 Pro is the **discontinued preview** (removed from Vertex AI on 2026-03-26). Gemini 3.1 Pro (the successor) is a different model and would need to be re-tested. See [Gemini entity page](gemini.md) for details.
+
+### Narrative claims from the blog (qualitative)
+
 - Image QA (11-benchmark average): 8B leads all open-weight models, "just behind GPT-5 and GPT-5 mini"
 - Short-video QA: 8B posts "the best open-weight score"
 - Human preference: 8B **"outperforms GPT-5 and Claude Sonnet 4.5"** on Ai2's eval
 - Long-video QA: "larger proprietary systems maintain a clear lead"
 
-**The Gemini 3 Pro claim is testable and is one of the headline questions this study should answer**. We'll measure it on computer-use video specifically (not general video) and see whether the claim generalizes to the screen-recording domain.
+## Training data and mixture
+
+From the paper (SFT stage):
+- **45.4% video** (18.2% QA + 13.6% pointing + 13.6% tracking)
+- **31.8% image** (22.7% QA + 9.1% pointing)
+- Rest: captions + NLP
+- Total: **8.9M examples across 104 datasets**
+
+New video datasets:
+- **Molmo2-VideoPoint**: 650k instances from 280k natural videos
+- **Molmo2-VideoTrack**: 15k queries over 3.6k clips
+- **Molmo2-Cap**: 431k clip-level captions across 100k+ unique videos
+
+**All training video is natural-scene**. None is UI/GUI/screen-capture. This is a structural reason to expect domain transfer gaps on computer-use video.
 
 ## Inference frameworks
 
