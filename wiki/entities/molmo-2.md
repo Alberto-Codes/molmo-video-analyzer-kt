@@ -87,12 +87,16 @@ From the paper:
 - **Projection**: SwiGLU MLP; intermediate dim 9728 (4B), 12288 (8B), 100352 (O-7B)
 - **Attention implementation**: **Requires SDPA, not FlashAttention-2.** The bidirectional vision attention breaks FA-2's causal-only assumption.
 
-### Implications for computer-use video
+### Implications for computer-use video (framing note)
 
-1. **384×384 encoder resolution is low for HD screen captures.** A 1920×1080 screen downscales ~5× linearly (~25× in pixel count). **Small UI text will be unreadable.**
-2. **Single-crop video** means you can't get high-resolution detail via tile-based upsampling the way you can for images.
-3. **SigLIP 2 was trained primarily on natural images** — cursors, menu state transitions, small font rendering are all out-of-distribution.
-4. **SDPA requirement** means no FlashAttention-2 speedups on these runs — expect slower inference than comparable open models of the same parameter count.
+These are **inferences**, not SigLIP 2 paper claims. See the [SigLIP 2 entity](siglip2.md) page for the full research pass on whether the paper acknowledges these limitations directly. **Short answer**: it doesn't — SigLIP 2 has no dedicated limitations section discussing text legibility at 384². What follows is extrapolation grounded in pixel arithmetic, training data gaps, and the weak absolute scores on text-heavy benchmarks like InfoVQA.
+
+1. **384×384 encoder resolution is low for HD screen captures** (our inference, grounded in pixel arithmetic). A 1920×1080 screen downscales ~5× linearly / ~25× in pixel count. 12pt UI text (~16px tall at 1080p) collapses to ~3px at 384². **Likely unreadable**, though not explicitly tested by Ai2 or Google.
+2. **Single-crop video** means you can't get high-resolution detail via tile-based upsampling the way you can for images (K=24 crops at inference).
+3. **SigLIP 2 was trained on WebLI** (90% English web image-text pairs) with **no disclosed UI / screen-capture / document augmentation**. Cursors, menu state transitions, small font rendering on desktop UIs are all out-of-distribution for the encoder even if LocCa gives it some incidental OCR capability.
+4. **Weak absolute scores on text-heavy benchmarks**: SigLIP 2 under PaliGemma eval scores **DocVQA 65.9** and **InfoVQA 37.1** — significantly below document-specialized encoders like InternViT. This is indirect evidence that text-heavy content IS a weakness, even though the paper doesn't frame it that way.
+5. **Higher-resolution SigLIP 2 variants exist** (`siglip2-so400m-patch16-512`, NaFlex variants explicitly pitched for "OCR tasks" and "document understanding"). **Molmo 2 chose 384² anyway**, probably for drop-in Molmo 1 compatibility. No paper justification for the choice. Worth flagging as an open question — would a Molmo 2 variant with the 512² or NaFlex encoder perform better on computer-use video? Untested.
+6. **SDPA requirement** means no FlashAttention-2 speedups on these runs — expect slower inference than comparable open models of the same parameter count.
 
 ## Training data
 
@@ -184,6 +188,7 @@ On RTX 4090: 4B is the safe choice, 8B is possible with shorter contexts. The `.
 - [Molmo 2 paper (arXiv:2601.10611)](../sources/molmo2-paper.md) — full methodology, exact video tracking numbers
 
 ### Related entities
+- [SigLIP 2](siglip2.md) — the vision encoder (So400m/14 at 384²) that determines Molmo 2's vision tower limits
 - [Gemma 4](gemma-4.md) — the open competitor (Google's family)
 - [Gemini](gemini.md) — the closed frontier baseline, including the discontinued Gemini 3 Pro the paper tested against
 - [LiteLLM](litellm.md) — the transport layer used to call Molmo 2 via `hosted_vllm/` prefix in the study

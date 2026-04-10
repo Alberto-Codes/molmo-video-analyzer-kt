@@ -28,6 +28,10 @@ Central catalog of all wiki pages. Read this first when querying.
 - [LiteLLM](entities/litellm.md) — unified transport across Vertex Gemini + vLLM open models. One `completion()` call, two provider prefixes.
 - [Google ADK](entities/google-adk.md) — agent framework. LiteLlm wrapper is useful; eval framework is agent-trajectory-centric and skipped for this study.
 
+### Vision encoders
+
+- [SigLIP 2](entities/siglip2.md) — Google DeepMind, Feb 2025. Molmo 2's vision tower (So400m/14 at 384²). Training data has no UI/screen-capture augmentation; higher-resolution variants (512², NaFlex) exist but Molmo 2 didn't use them.
+
 ## Sources
 
 - [Molmo 2 HF cards](sources/molmo2-hf-card.md) — `allenai/Molmo2-8B`, `allenai/Molmo2-4B`
@@ -40,7 +44,9 @@ Central catalog of all wiki pages. Read this first when querying.
 
 - [Video tokenization across VLMs](concepts/video-tokenization.md) — cross-model frame budgets and sampling rates. Molmo 2 defaults to 2× FPS of Gemini/Gemma.
 - [HF transformers vs vLLM for video](concepts/hf-vs-vllm-for-video.md) — decoder backend differences (torchcodec vs cv2), model coverage asymmetry, decoder-equalization strategy.
-- [Computer-use datasets landscape](concepts/computer-use-datasets-landscape.md) — survey of 6 candidates, ranking, why psai won.
+- [Computer-use datasets landscape](concepts/computer-use-datasets-landscape.md) — survey of 6 datasets, ranking, why psai won.
+- **[LLM-as-judge methodology](concepts/llm-as-judge.md)** — bias taxonomy, calibration strategies, reliability protocol. Grounded in Zheng et al, CALM, arXiv:2506.13639. **Defends Gemini 2.5 Pro judge choice + secondary-judge reliability check.**
+- **[Computer-use evaluation benchmarks landscape](concepts/computer-use-evaluation-benchmarks.md)** — 14 benchmarks surveyed. **GUI-World (ICLR 2025), ARGUS (ICCV 2025), VideoGUI (NeurIPS 2024) are the three to borrow from.** Rewrites the study methodology.
 
 ## Runbooks
 

@@ -289,6 +289,99 @@ Runbooks (all needed before execution):
 
 Once those land and a psai manifest is frozen, the first pass can execute.
 
+## [2026-04-10] ingest | LLM-as-judge + eval benchmarks + SigLIP 2
+
+Three parallel research agents after the lint pass identified primitive gaps. All landed. Findings materially reshape the study's evaluation methodology.
+
+### LLM-as-judge methodology
+
+Full notes in `raw/llm-as-judge-research.md`. Concept page at `wiki/concepts/llm-as-judge.md`.
+
+**Key literature ingested**:
+
+- **Zheng et al 2023** ([arXiv:2306.05685](https://arxiv.org/abs/2306.05685)) — canonical paper, identifies baseline bias taxonomy (position, verbosity, self-enhancement)
+- **G-Eval** ([arXiv:2303.16634](https://arxiv.org/abs/2303.16634)) — auto-CoT + structured output pattern, ~85% human alignment
+- **Li et al 2024 survey** ([arXiv:2411.15594](https://arxiv.org/abs/2411.15594))
+- **Wataoka et al 2024** ([arXiv:2410.21819](https://arxiv.org/abs/2410.21819)) — **self-preference is a perplexity effect, not identity recognition. Transfers across same-family models.** Critical for our Gemini-judges-Gemini setup.
+- **CALM** ([llm-judge-bias.github.io](https://llm-judge-bias.github.io/)) — 12-bias taxonomy. Gemini NOT evaluated.
+- **arXiv:2506.13639 2025** — empirical design choices. **Sampling beats greedy** (GPT-4o 0.635 → 0.666 Pearson at T=1.0). **Mean > median > majority vote** for aggregation. CoT has minimal benefit when rubric is clear. **Reference answers are the biggest calibration lever** — ~10-point correlation drop without them.
+- **Chen et al 2503.05977** (ICLR 2025) — **only GPT-4o validated as a reliable video judge**. Gemini as video judge is essentially unstudied in peer-reviewed literature.
+
+**Decisions locked in for the study**:
+
+- **Primary judge**: Gemini 2.5 Pro at **T=0.7** (not 0), 3 samples with mean aggregation, JSON structured output, no CoT, no few-shot
+- **Secondary judge on ≥20% subset**: GPT-4o or Claude 4 Sonnet. **Non-negotiable** given self-preference risk. Reports Spearman ρ per axis, flags any >0.3 point gap on Gemini-family outputs.
+- **Reference answers**: dense sentence-level golden captions per clip (manual for 5 pilot clips + synthetic from psai reasoning steps for remaining 15, compare delta)
+
+### Computer-use evaluation benchmarks
+
+Full notes in `raw/computer-use-eval-benchmarks-research.md`. Concept page at `wiki/concepts/computer-use-evaluation-benchmarks.md`.
+
+**14 benchmarks surveyed**. Three deserve ingestion and borrowing:
+
+- **⭐ GUI-World** ([arXiv:2406.10819](https://arxiv.org/abs/2406.10819), ICLR 2025) — **the closest published analog to our study**. 12,000+ GUI videos, Detailed + Summarized Captioning subtasks, LLM-judge 1-5 scoring against published golden answers. Video-native, GUI-specific.
+- **⭐ ARGUS** (Rawal et al, ICCV 2025) — dense video captioning eval. Not GUI-specific but the methodology is the most rigorous published: **ArgusCost-H** (hallucination via NLI), **ArgusCost-O** (omission — what the model missed), **DP-based temporal ordering penalty**. **91.26% human agreement.**
+- **⭐ VideoGUI** (NeurIPS 2024) — hierarchical eval: high-level planning / mid-level narration / atomic execution. Maps cleanly onto our axes with better structure.
+
+Other surveyed: ScreenSpot, SeeClick, Mind2Web, WebArena, VisualWebArena, OSWorld, UI-Vision, ScreenAgent, WebVoyager, AndroidWorld/AITW, WindowsAgentArena, CRAB. Mostly disqualified as primary (wrong task shape or execution-based, not perception).
+
+**Major study methodology revision**: the ad-hoc 5-axis rubric has been replaced with a structure that adopts VideoGUI's hierarchical decomposition, ARGUS's hallucination + omission + temporal-ordering scoring, and GUI-World's golden-answer similarity as a sanity check. **Two independent scoring paths run in parallel**: ARGUS (rigorous) + GUI-World-style Likert (simpler), then correlate to validate.
+
+**Critical new axis added**: **Omission** (ArgusCost-O) — our original rubric didn't measure "what the model missed", only "what it got wrong". ARGUS separates these cleanly.
+
+### SigLIP 2
+
+Full notes in `raw/siglip2-research.md`. Entity page at `wiki/entities/siglip2.md`.
+
+**Key findings**:
+
+- **Paper**: Tschannen et al, [arXiv:2502.14786](https://arxiv.org/abs/2502.14786), Google DeepMind, Feb 2025
+- **Architecture**: So400m/14 at 384², 400M params, 27 layers, 27×27 = 729 patches per image
+- **Training objective**: four losses combined — sigmoid contrastive + LocCa decoder/captioning + self-distillation (final 20%) + online data curation
+- **Training data**: WebLI (90% English web image-text pairs). **No UI / screen-capture / document augmentation disclosed.**
+- **LocCa gives incidental OCR capability** but doesn't specifically train on UI
+- **Benchmark data**: TextVQA 74.0, DocVQA 65.9 (weak), **InfoVQA 37.1 (very weak)** under PaliGemma eval
+- **Variants available**: 224, 256, 384, 512 resolutions. **`siglip2-so400m-patch16-512` and NaFlex variants exist** and are explicitly pitched in the HF blog for "OCR tasks" and "document understanding"
+- **Molmo 2 chose 384² anyway** — no paper justification, likely for Molmo 1 compat. Leaving capability on the table for UI content specifically.
+
+**Critical correction to earlier study claim**:
+
+Previous study draft asserted "Molmo 2's 384² encoder will make small UI text unreadable". **This is OUR inference, not a cited fact.** The SigLIP 2 paper has no limitations section discussing text legibility. The claim is now framed as an **extrapolation** grounded in:
+
+1. Pixel arithmetic (1920×1080 → 384² = ~25× fewer pixels, 12pt UI text ~16px → ~3px)
+2. Training data absence of UI content
+3. Weak absolute InfoVQA 37.1 / DocVQA 65.9 scores as indirect evidence
+4. Molmo 2's single-crop-per-video-frame pipeline that bypasses the K=24 image multi-crop compensation
+
+**Explicitly flagged as extrapolation** in both the Molmo 2 entity page and the study methodology caveat.
+
+### Files created / updated
+
+**New raw files**:
+- `raw/llm-as-judge-research.md`
+- `raw/computer-use-eval-benchmarks-research.md`
+- `raw/siglip2-research.md`
+
+**New wiki pages**:
+- `wiki/entities/siglip2.md`
+- `wiki/concepts/llm-as-judge.md`
+- `wiki/concepts/computer-use-evaluation-benchmarks.md`
+
+**Updated**:
+- `wiki/entities/molmo-2.md` — SigLIP 2 cross-link, "unreadable UI text" claim reframed as extrapolation with supporting evidence chain
+- `wiki/studies/vlm-computer-use-comparison.md` — **major evaluation methodology revision**: temperature 0 → 0.7, 1 sample → 3 samples with mean aggregation, no secondary judge → mandatory secondary judge on 20% subset, flat 5-axis rubric → VideoGUI hierarchical structure with ARGUS scoring inside, added omission axis, added GUI-World similarity sanity check, dense sentence-level golden answers instead of raw reasoning steps as reference
+- `wiki/index.md` — added vision-encoder subsection, new concept pages under Concepts
+
+### Still pending
+
+No new runbook work. The methodology is now ready for runbook writing and first study execution. Pending runbook pages unchanged:
+
+- [ ] `runbooks/direnv-gcp-setup.md`
+- [ ] `runbooks/dataset-sampling.md`
+- [ ] `runbooks/vllm-serving-molmo2-gemma4.md`
+- [ ] `runbooks/harness-execution.md`
+- [ ] `runbooks/judge-scoring.md` (new, implied by the methodology revision)
+
 ## [2026-04-10] lint | Cross-reference pass + stale-claim sweep
 
 First health check after three ingest batches. Ran it before writing runbooks so the primitives are clean before any execution-layer work.
