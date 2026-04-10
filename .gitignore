@@ -4,6 +4,8 @@
 # model outputs and downloaded data — these should live in raw/ but can get large
 raw/model-outputs/*/*.bin
 raw/datasets/*/videos/
+raw/datasets/*/chunks/
+raw/datasets/*/dom_snaps/
 raw/assets/*.mp4
 raw/assets/*.webm
 
