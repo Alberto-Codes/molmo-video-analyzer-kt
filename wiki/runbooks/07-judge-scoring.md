@@ -3,8 +3,8 @@ title: "Judge scoring: primary + reliability subset"
 type: runbook
 tags: [runbook, judge, llm-as-judge, reliability, scoring]
 created: 2026-04-10
-updated: 2026-04-10
-execution_log: [2026-04-10 primary-complete]
+updated: 2026-04-11
+execution_log: [2026-04-10 first-pass-complete, 2026-04-11 ceiling-pass-complete]
 sources: [llm-as-judge-research]
 ---
 
@@ -521,3 +521,5 @@ _Format: `YYYY-MM-DD HH:MM | discovery | mitigation`._
 - `2026-04-10 21:10` | The reasoning-rich 5-axis rubric includes `application_recognition` which scored 4.16-4.96 across all 5 target models — saturated, non-discriminating. | Flag for rubric V2: drop or replace with finer sub-axes. `action_accuracy` also conflates type + order + timing — split into three sub-axes in V2.
 - `2026-04-10 21:15` | `candidates_token_count` in Gemini 2.5 Pro usage metadata reports ONLY the text output, not the thinking tokens. Invisible from SDK usage — they're billed separately. | Budget `max_output_tokens` for text + thinking combined. At the 5000-token setting the rationales fit comfortably with no further truncation observed.
 - `2026-04-10 21:20` | Secondary judge on 20% subset (as planned) is NOT yet run. First-pass results are provisional on self-preference between Gemini 2.5 Pro as judge and Gemini 2.5 Pro / Flash as targets. | Open action item. Pre-registered limitation in the study page's Results section.
+- `2026-04-11 10:40` | During the capability-ceiling pass 2 judge run, the script hit `239/240` fully-scored rows and then **hung for 10+ minutes on the final row**. The Python process was sleeping on a network socket in a ThreadPoolExecutor worker — the google-genai client had no default timeout, so a single stalled HTTPS request blocked the whole pool past the 6-minute max backoff budget. Killing the process at this stage would have lost all 239 rows because the existing script only wrote the parquet at the end. | **Two-part patch to `scripts/run_judge.py`**: (1) `REQUEST_TIMEOUT_SEC = 180.0` passed via `types.GenerateContentConfig(http_options=types.HttpOptions(timeout=int(REQUEST_TIMEOUT_SEC * 1000)))` — hard per-call timeout forces hung sockets to raise rather than block forever. (2) Incremental parquet save via a `save_incremental(results)` helper called inside the `as_completed` loop after each row — the parquet is rewritten to disk after every completed row, so if the tail hangs the pass loses one row at most, not all 239. Refactored `build_row_dict(idx, res)` so incremental and final saves share the same row-shape logic. Re-ran the ceiling judge after the patch: completed 240/240 in 2553s with zero loss.
+- `2026-04-11 10:55` | First post-patch run of the ceiling judge went from row 1 → 240 with the parquet file visible on disk and growing after each row. Verified by watching `ls -la judge-scores-ceiling.parquet` size increase during the run. Incremental save working as designed. | No further action — confirmed robust.

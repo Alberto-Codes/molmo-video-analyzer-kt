@@ -185,7 +185,11 @@ Still cheap. Still fits in the same RunPod session. Produces **much stronger dat
 - [LLM-as-judge methodology](llm-as-judge.md) — judge protocol that scores both free-form and structured outputs. Warns against using LLM judge as a free-form parser (use regex/deterministic).
 
 ### Studies
-- [VLM computer-use comparison study](../studies/vlm-computer-use-comparison.md) — the smoke test that measures this empirically
+- [VLM computer-use comparison study (first pass)](../studies/vlm-computer-use-comparison.md) — the spot-check that first measured format tax on Molmo 2 empirically
+- [VLM computer-use capability ceiling (pass 2)](../studies/vlm-computer-use-capability-ceiling.md) — the pre-registered prompt-tuning study that failed, motivating a schema-evolution follow-up via gepa-adk
+
+### Tools / related entities
+- **[gepa-adk](../entities/gepa-adk.md)** — Alberto's evolutionary prompt optimizer. Its `SchemaConstraints` class **directly implements schema-as-an-evolution-target**: evolve Pydantic field names, descriptions, and ordering against the critic. This is the empirical tool for running the schema-ordering ablation (reasoning-first vs answer-first vs evolved) that the Tam / dottxt / Format Tax 2026 literature keeps flagging as the highest-leverage single fix for open-weight format tax. Not run yet; see the gepa-adk entity page's "Additional future uses" section #2 for a concrete schema-evolution sketch.
 
 ### Key papers (candidates for standalone source pages)
 - **Tam et al 2024** — arXiv:2408.02442 — canonical "structured hurts" claim

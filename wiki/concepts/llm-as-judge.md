@@ -32,6 +32,8 @@ For open-ended VLM outputs ("describe what the user is doing in this video"), tr
 
 **Consensus in the literature**: LLM-as-judge is the right tool for open-ended VLM comparison at this scale, **if you control for its known biases**.
 
+> **Note (2026-04-11) — the [capability-ceiling pass 2](../studies/vlm-computer-use-capability-ceiling.md) surfaced a bias the standard taxonomy doesn't cover**: our 5-axis rubric apparently rewards *confident inference* over *grounded refusal to infer*. On Gemini 2.5 Pro task 12, a prompt that explicitly said "don't speculate beyond visual evidence" made Pro's score drop from 5.0 → 1.0 on both `task_understanding` and `action_accuracy` — the literal grounding was better but the judge-recognized "useful" output was worse. This is a form of **rubric-induced speculation bias** distinct from the Zheng / Wataoka / CALM taxonomies. **The tool to separate "judge bias" from "prompt specificity" is [gepa-adk](../entities/gepa-adk.md)**: evolve candidate prompts against the same judge as critic, and if the evolved prompts still can't beat the first-pass generic, the rubric itself is the ceiling. Pre-registered as pass 3 (G1-G4) in the capability-ceiling study. Until pass 3 runs, we can't distinguish "our prompts were bad" from "the rubric is the ceiling".
+
 ## Bias taxonomy (what goes wrong, and how much)
 
 Zheng et al 2023 identified the baseline bias taxonomy. CALM (Ye et al 2024) extended it to 12 biases. The three that matter most for our study:
@@ -221,7 +223,11 @@ Video evaluation has additional pitfalls beyond text judging:
 - [Computer-use evaluation benchmarks](computer-use-evaluation-benchmarks.md) — ARGUS, GUI-World, VideoGUI and what we borrow from each
 
 ### Studies
-- [VLM computer-use comparison study](../studies/vlm-computer-use-comparison.md) — uses this concept page to justify judge selection and protocol
+- [VLM computer-use comparison study (first pass)](../studies/vlm-computer-use-comparison.md) — uses this concept page to justify judge selection and protocol
+- [VLM computer-use capability ceiling (pass 2)](../studies/vlm-computer-use-capability-ceiling.md) — reuses the same judge rubric unchanged; pass-2 negative result surfaced the rubric-induced speculation bias documented above
+
+### Tools / related entities
+- **[gepa-adk](../entities/gepa-adk.md)** — Alberto's evolutionary prompt optimizer, built on Google ADK. The designated tool for pass-3 of the capability-ceiling study: evolves candidate target prompts against the same Gemini 2.5 Pro rubric as the critic, and uses the score trajectory to distinguish "our hand-written prompts were bad" from "the rubric is the ceiling". Critic is wired as an `LlmAgent` with a Pydantic `output_schema` — maps directly to our existing `JUDGE_SCHEMA` in `scripts/run_judge.py`.
 
 ### Key papers (flagged for potential standalone source pages)
 - **Zheng et al 2023** — arXiv:2306.05685 — canonical LLM-as-judge paper

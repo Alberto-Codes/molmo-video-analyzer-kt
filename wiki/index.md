@@ -9,7 +9,7 @@ Central catalog of all wiki pages. Read this first when querying.
 ## Studies
 
 - **[VLM computer-use comparison (first pass)](studies/vlm-computer-use-comparison.md)** — apples-to-apples protocol on computeruse-data-psai. **First pass complete (2026-04-10)**: Gemini 2.5 Pro 4.52 > Flash 4.15 > Gemma 4-31B 3.82 > Gemma 4-26B A4B 3.67 > **Molmo 2-8B 2.02**. Molmo 2 fails catastrophically on computer-use video, directly disconfirming the paper's "beat Gemini 3 Pro on video tracking" claim for UI content. Pending: secondary judge reliability check on the 96 Gemini-target chunks.
-- **[VLM computer-use capability ceiling (pass 2)](studies/vlm-computer-use-capability-ceiling.md)** — **scaffold**. Same 20 tasks, same judge, but each model configured to its own documented best practices (Molmo 2 at 2 FPS / 15s chunks / forensic_v3 prompt, Gemma 4 with `apply_chat_template`, Gemini with `MEDIA_RESOLUTION_HIGH` + full-video context). Asks the "team stuck on Model X reads the docs" question instead of the "controlled baseline" question. Pre-registered hypotheses H1-H8 committed. ~$15 pod cost.
+- **[VLM computer-use capability ceiling (pass 2)](studies/vlm-computer-use-capability-ceiling.md)** — **Executed 2026-04-11. H1-H4 all failed.** 4 of 5 models scored WORSE under hand-written per-model prompts. Gemini 2.5 Pro −0.442, Gemma 4-26B A4B −0.640, Gemini 2.5 Flash −0.177, Gemma 4-31B −0.092, Molmo 2-8B +0.033 (flat). Only H5 (Pro stays #1) survived. Two major operational findings during execution: (a) `MEDIA_RESOLUTION_HIGH` is **video-blocked** on Gemini 2.5 Flash and Pro (`400 INVALID_ARGUMENT: "only for single images"`), invalidating one of the main ceiling levers; (b) Molmo 2's frame budget is `max_model_len`-proportional, not hardcoded — H1a confirmed: at `max_model_len=24576 --media-io-kwargs num_frames=120` on H100, Molmo 2 renders 120 frames per 60s chunk (3.5× first-pass bandwidth). The one real win: Molmo 2 task_understanding jumped +1.069 from the forensic_v3 prompt's mandatory overview structure. **Pass 3 pre-registered via [gepa-adk](entities/gepa-adk.md)** (G1-G4) — adjudicates whether pass-2 failure was bad prompts or rubric ceiling. Not yet run.
 - [TQ video quality impact study](studies/tq-video-quality-impact.md) — **stub**, follow-up to the primary. Does TurboQuant KV compression degrade VLM video quality? First empirical datapoint in the TQ ecosystem. Hypotheses pre-registered.
 
 ## Entities
@@ -75,11 +75,21 @@ Central catalog of all wiki pages. Read this first when querying.
 - [04 vLLM serving](runbooks/04-vllm-serving.md) — 3 open models on 3 ports, sequential on 4090 / possibly simultaneous on H100
 - [05 Smoke test](runbooks/05-smoke-test.md) — 2×2×3 matrix (5 clips × 3 models × 2 formats × 2 orderings), go/no-go decision
 - [06 Harness execution](runbooks/06-harness-execution.md) — full 100-call study run across all 5 model variants
-- [07 Judge scoring](runbooks/07-judge-scoring.md) — primary (Gemini 2.5 Pro) + secondary (GPT-4o) with self-preference check
+- [07 Judge scoring](runbooks/07-judge-scoring.md) — primary (Gemini 2.5 Pro) + secondary (GPT-4o) with self-preference check. **Patched 2026-04-11** with `REQUEST_TIMEOUT_SEC=180` + incremental parquet saves after a row-239 hang almost lost a 40-minute run.
+- [10a Capability-ceiling prerequisite verifications](runbooks/10a-prerequisite-verifications.md) — pre-flight checks for Molmo 2 FPS override (H1a) and Gemma 4 chat template. Laptop-only. Gates the capability-ceiling study. Executed 2026-04-10, corrected 2026-04-11 post-pod (Molmo 2 frame budget is `max_model_len`-proportional, not hardcoded).
+
+## Prompts (per-model templates used in capability-ceiling pass 2)
+
+Each is frontmatter-capped so it can be loaded by `scripts/run_harness.py --prompt-file` and `scripts/run_gemini_harness.py --prompt-file` (frontmatter is auto-stripped at load time).
+
+- [prompts/molmo2-forensic-v3.md](prompts/molmo2-forensic-v3.md) — adapted from the sibling `molmo-video-analyzer` Experiment 030 forensic_v3 prompt. Numbered SOP with "END OF RECORDING" terminator. **Pass 2 finding**: this prompt's mandatory "state the overall goal" overview produces a +1.069 axis delta on Molmo 2's `task_understanding` — the single biggest axis win in the study — at the cost of slightly worse text_reading and hallucination.
+- [prompts/gemma4-chat-template.md](prompts/gemma4-chat-template.md) — 5-section structured (application, text, actions, state, goal) designed to land cleanly inside Gemma 4's built-in `<|channel>thought<channel|>` reasoning phase. **Pass 2 finding**: hurt Gemma 4-26B A4B on action_accuracy (−0.997, the biggest single-cell drop in the study) — the MoE variant was prompted into plausible-looking confabulation. Gemma 4-31B dense resisted the confabulation mode, moved only −0.092.
+- [prompts/gemini-structured-schema.md](prompts/gemini-structured-schema.md) — 5-section markdown with explicit "don't speculate" grounding rules. **Pass 2 finding**: gained +0.224 on Gemini 2.5 Pro's `hallucination_absence` but lost 0.985 on `task_understanding` — the judge penalizes grounded refusal relative to confident inference. Useful for production deployments where hallucination is a hard failure; wrong choice for description benchmarks.
 
 ## Scripts
 
 - `scripts/schema.py` — Pydantic `VideoAnalysis` + `VideoAnalysisAnswerFirst` schema, `parse_freeform_to_video_analysis` regex parser
-- `scripts/smoke_test.py` — 2×2×3 smoke test harness (written in runbook 05)
-- `scripts/harness.py` — full study inference runner (written in runbook 06)
-- `scripts/judge_scoring.py` — primary + secondary judge with aggregation (written in runbook 07)
+- `scripts/run_harness.py` — vLLM-target harness via LiteLLM, takes `--prompt-file` / `--manifest` / `--out-dir` for per-model runs
+- `scripts/run_gemini_harness.py` — Gemini-target harness via google-genai direct (LiteLLM's Vertex AI adapter silently drops video), supports `--media-resolution` and `--thinking-budget`
+- `scripts/run_judge.py` — primary judge via Gemini 2.5 Pro with resume-from mode. **Patched 2026-04-11** with per-call 180s timeout via `http_options` and incremental parquet writes after each row to prevent losing an entire run to a single tail-hang.
+- `scripts/regen_psai_chunks.py` — idempotent dataset regen from the frozen manifest (runbook 03 steps 3+5 in one script, ~60s on a fast pod)

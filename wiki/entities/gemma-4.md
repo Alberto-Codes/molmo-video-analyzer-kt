@@ -3,8 +3,9 @@ title: "Gemma 4"
 type: entity
 tags: [gemma, gemma-4, google, vlm, video, open-weights, moe, dense, vision, thinking-channel]
 created: 2026-04-10
-updated: 2026-04-10
+updated: 2026-04-11
 first_pass_verdict: "26B A4B 3.671 / 31B dense 3.824 task-level overall; open frontier for computer-use video"
+ceiling_pass_verdict: "26B A4B -0.640 (biggest drop in study; MoE prompted into confabulation mode); 31B dense -0.092 (robust, within noise)"
 sources: [gemma4-hf-cards]
 ---
 

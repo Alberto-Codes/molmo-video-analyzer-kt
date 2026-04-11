@@ -64,12 +64,14 @@ Gemini supports both the visual and audio streams of a video simultaneously — 
 
 | `media_resolution` value | Gemini 3.x tokens/frame | Gemini 2.5 tokens/frame |
 |---|---:|---:|
-| `MEDIA_RESOLUTION_HIGH` | 280 | — (not available on 2.5) |
+| `MEDIA_RESOLUTION_HIGH` | 280 | ⛔ **video-blocked; single-image only** |
 | `MEDIA_RESOLUTION_MEDIUM` | 70 | — |
 | `MEDIA_RESOLUTION_LOW` | 70 | 66 |
 | `MEDIA_RESOLUTION_UNSPECIFIED` (default) | **70** | **258** |
 
 **Gemini 3 defaults to ~4× cheaper per frame than Gemini 2.5** — the biggest video cost reduction in the Gemini 3 era. On Gemini 3, `MEDIUM`/`LOW`/`UNSPECIFIED` all produce 70 tok/frame; **only `HIGH` gives the 280 tok/frame bump**. The dial effectively has two states (70 vs 280), not three.
+
+> **⛔ Operational discovery (2026-04-11)**: **`MEDIA_RESOLUTION_HIGH` is hard-blocked on video for Gemini 2.5 Flash AND Pro.** Verified empirically against `vertex_ai/gemini-2.5-flash` and `vertex_ai/gemini-2.5-pro` via the `google-genai` client: both return `400 INVALID_ARGUMENT: "Unable to submit request because the model supports HIGH media resolution only for single images"` when you pass `media_resolution=MEDIA_RESOLUTION_HIGH` alongside a video inline_data blob. The Vertex AI media_resolution docs do NOT flag this. It's an API-level restriction that only surfaces at runtime. **The dial on Gemini 2.5 video effectively has TWO states: LOW (1524 prompt tokens on a 60s psai chunk) or MEDIUM/DEFAULT (5940 prompt tokens).** HIGH is single-image only. This invalidated H3 of the [capability-ceiling study](../studies/vlm-computer-use-capability-ceiling.md#configuration-actually-used-vs-pre-registered), whose pre-registered plan had HIGH as the main tunable lever for Gemini targets. See [runbook 10a Results](../runbooks/10a-prerequisite-verifications.md#results--2026-04-10-laptop-rtx-4090) and the capability-ceiling study's Findings section "Finding A" for the full workaround analysis.
 
 **Audio**: **32 tokens per second**, independent of video resolution.
 

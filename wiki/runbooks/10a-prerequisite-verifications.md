@@ -3,7 +3,8 @@ title: "Prerequisite verifications for capability-ceiling pass 2"
 type: runbook
 tags: [runbook, capability-ceiling, verification, gemma-4, molmo-2, chat-template, fps-override]
 created: 2026-04-10
-updated: 2026-04-10
+updated: 2026-04-11
+execution_log: [2026-04-10, 2026-04-11-corrected-post-pod]
 sources: [vlm-computer-use-capability-ceiling]
 ---
 
@@ -293,6 +294,47 @@ Send one of our saved 60s chunks and inspect `prompt_tokens`:
 - If something in between → partial success, document the new cap and adjust accordingly.
 
 This is a ~10-minute test on any H100. Must run before committing pod time to the full capability-ceiling study.
+
+### 2026-04-11 post-execution addendum — H1a confirmed on fresh H100, mechanism correction
+
+**The H100 probe test executed on 2026-04-11 during the capability-ceiling pass 2 run.** Results:
+
+**Molmo 2-8B served with the aggressive flags** (`--max-model-len 24576 --max-num-batched-tokens 24576 --gpu-memory-utilization 0.95 --limit-mm-per-prompt '{"image": 4, "video": 1}' --media-io-kwargs '{"video": {"num_frames": 120}}' --enforce-eager`):
+
+| Chunk | Duration | `prompt_tokens` | Implied frames (~81 tok/frame) | Effective FPS |
+|---|---|---|---|---|
+| psai task 1 chunk 0 (BROWSER) | 60.0s | **10676** | ~130 | **2.16** ✓ |
+| psai task ? chunk ? (COMPUTER) | 23.1s | 10645 | ~130 | 5.63 |
+
+**H1a is confirmed.** At `max_model_len=24576` with `num_frames=120` override, Molmo 2 renders roughly **130 frames per call regardless of clip duration**, a 3.5× bandwidth increase vs the first-pass ~35 frames at `max_model_len=8192`. The num_frames override IS honored when max_model_len is large enough to hold the result.
+
+**Mechanism correction to the earlier runbook claim**: the laptop's ~33-frame cap at `max_model_len=6144` was NOT a hardcoded Molmo 2 processor default, and the first-pass ~35-frame count at `max_model_len=8192` was NOT a "second cap below max_model_len". Both observations were just `max_model_len / ~180 tokens_per_frame_with_metadata`:
+
+- Laptop 6144 / 180 ≈ 34 frames ✓ (observed 33)
+- First pass 8192 / 180 ≈ 46 frames (observed 35; some discrepancy from text + output reservations)
+- Pod ceiling 24576 / 180 ≈ 136 frames ✓ (observed ~130)
+
+**The real constant is ~180 tokens per frame (81 vision tokens after SigLIP 2 pool + ~100 tokens of frame-level metadata / boundary tokens / reservations).** Frame count scales linearly with max_model_len. **This collapses the earlier H1a/H1b distinction into a single path: just bump max_model_len and num_frames together, no re-chunking required.** The capability-ceiling study used this path and reused the first-pass 48-chunk manifest unchanged.
+
+**However**: despite H1a confirming mechanically that Molmo 2 can see 3.5× more frames per call, the **capability-ceiling run's Molmo 2 overall score only moved +0.033** (2.016 → 2.049). The extra frames did not improve text_reading (1.87 → 1.62, got WORSE), action_accuracy (+0.003, flat), or hallucination_absence (1.21 → 1.05, slightly worse). Only task_understanding improved (+1.069), and that was driven by the forensic_v3 prompt's structure, not the frame budget. **Conclusion**: Molmo 2's failure on computer-use video is NOT a frame-sampling problem. It's a vision-tower-resolution + training-distribution problem that more frames cannot fix. See the [capability-ceiling study's Findings section](../studies/vlm-computer-use-capability-ceiling.md#per-hypothesis-post-mortem) for the full analysis.
+
+### 2026-04-11 addendum — MEDIA_RESOLUTION_HIGH is video-blocked on Gemini 2.5
+
+**Discovered during the capability-ceiling pass 2 Gemini dryrun**, not in this runbook's original scope but worth logging here for future reference:
+
+```python
+resp = client.models.generate_content(
+    model="gemini-2.5-flash",   # and gemini-2.5-pro — both behave the same
+    contents=[types.Part(inline_data=types.Blob(mime_type="video/mp4", data=video_bytes)),
+              types.Part(text=prompt)],
+    config=types.GenerateContentConfig(
+        media_resolution="MEDIA_RESOLUTION_HIGH",
+        ...
+    ),
+)
+```
+
+Returns `400 INVALID_ARGUMENT: "Unable to submit request because the model supports HIGH media resolution only for single images"`. **Both Flash and Pro affected on video**. `MEDIA_RESOLUTION_MEDIUM` (default) and `MEDIA_RESOLUTION_LOW` both work on video. `HIGH` is single-image only. This is an API-level restriction not documented on the Vertex AI media_resolution page. Propagated to [Gemini entity](../entities/gemini.md) token cost table and [capability-ceiling study Findings](../studies/vlm-computer-use-capability-ceiling.md#two-surprise-findings-worth-adding-to-the-wiki-independently) section "Finding A".
 
 ## Connections
 
