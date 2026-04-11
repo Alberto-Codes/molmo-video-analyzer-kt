@@ -45,6 +45,7 @@ N_SAMPLES = 3
 MAX_OUTPUT_TOKENS = 5000  # Gemini 2.5 Pro thinking burns a lot; need headroom so rationale JSON isn't truncated
 RETRY_429_ATTEMPTS = 4
 RETRY_429_BASE_DELAY = 8.0
+REQUEST_TIMEOUT_SEC = 180.0  # per-call hard timeout — prevents hung sockets from blocking the whole run
 
 # Events to keep in the ground-truth summary. We skip `move` (mouse movement spam)
 # and keep everything actionable: clicks, keystrokes, scrolling, app focus changes.
@@ -189,13 +190,15 @@ Respond with JSON matching the schema."""
 
 def call_judge(client, prompt):
     """Single judge call. Returns dict with scores or raises.
-    Retries on 429 RESOURCE_EXHAUSTED with exponential backoff."""
+    Retries on 429 RESOURCE_EXHAUSTED with exponential backoff.
+    Hard per-call timeout via google-genai http_options."""
     cfg = types.GenerateContentConfig(
         temperature=TEMPERATURE,
         max_output_tokens=MAX_OUTPUT_TOKENS,
         thinking_config=types.ThinkingConfig(thinking_budget=-1),
         response_mime_type="application/json",
         response_schema=JUDGE_SCHEMA,
+        http_options=types.HttpOptions(timeout=int(REQUEST_TIMEOUT_SEC * 1000)),  # milliseconds
     )
     last_err = None
     for attempt in range(RETRY_429_ATTEMPTS):
@@ -214,7 +217,7 @@ def call_judge(client, prompt):
                 delay = RETRY_429_BASE_DELAY * (2 ** attempt)
                 time.sleep(delay)
                 continue
-            # Non-429 (e.g. JSONDecodeError from truncation) — don't retry, bubble up
+            # Non-429 (e.g. JSONDecodeError from truncation, timeouts) — don't retry, bubble up
             raise
     raise last_err
 
@@ -312,6 +315,49 @@ def main():
     print(f"Judging {len(per_row)} rows × {N_SAMPLES} samples each with {args.workers} workers...")
     t_start = time.time()
 
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def build_row_dict(idx, res):
+        """Convert an in-progress result into the final row dict shape used at save time."""
+        _, row, _, _, events_in_window = per_row[idx]
+        samples = (res or {}).get("samples") or []
+        base = {
+            "task_id": row["task_id"],
+            "category": row["category"],
+            "difficulty": row["difficulty"],
+            "chunk_idx": row["chunk_idx"],
+            "chunk_path": row["chunk_path"],
+            "start_sec": row["start_sec"],
+            "end_sec": row["end_sec"],
+            "events_in_window": len(events_in_window),
+            "model": row["model"],
+            "model_output_tokens": row["completion_tokens"],
+            "n_samples": len(samples),
+            "judge_prompt_tokens": (res or {}).get("judge_prompt_tokens", 0),
+            "judge_completion_tokens": (res or {}).get("judge_completion_tokens", 0),
+            "judge_errors": "; ".join((res or {}).get("errors") or []) or None,
+        }
+        for axis in AXES:
+            vals = [s.get(axis) for s in samples if isinstance(s.get(axis), (int, float))]
+            base[f"{axis}_mean"] = round(sum(vals) / len(vals), 3) if vals else None
+            base[f"{axis}_std"] = round((sum((v - base[f"{axis}_mean"]) ** 2 for v in vals) / len(vals)) ** 0.5, 3) if len(vals) >= 2 else None
+        if samples:
+            s0 = samples[0]
+            base["application_recognition_reasoning"] = s0.get("application_recognition_reasoning")
+            base["text_reading_reasoning"] = s0.get("text_reading_reasoning")
+            base["action_accuracy_reasoning"] = s0.get("action_accuracy_reasoning")
+            base["task_understanding_reasoning"] = s0.get("task_understanding_reasoning")
+            base["hallucination_reasoning"] = s0.get("hallucination_reasoning")
+            base["key_failure"] = s0.get("key_failure")
+        return base
+
+    def save_incremental(results):
+        """Write the current results list to the output parquet. Called after each completed row."""
+        rows = [build_row_dict(i, r) for i, r in enumerate(results) if r is not None]
+        if rows:
+            pd.DataFrame(rows).to_parquet(out_path, index=False)
+
     results = [None] * len(per_row)
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
         futures = {
@@ -343,48 +389,16 @@ def main():
                 f"{row['model']:42s} samples_ok={n_ok}/{N_SAMPLES}  elapsed={elapsed:6.0f}s  eta={eta:5.0f}s",
                 flush=True,
             )
+            # Incremental save: rewrite the full parquet after each row.
+            # Prevents losing everything to a single hung request at the tail.
+            save_incremental(results)
 
     print()
     print(f"Judging complete in {time.time() - t_start:.1f}s")
     print()
 
-    # Build output dataframe with mean-aggregated scores
-    out_rows = []
-    for i, (_, row, _, _, events_in_window) in enumerate(per_row):
-        res = results[i] or {}
-        samples = res.get("samples") or []
-        base = {
-            "task_id": row["task_id"],
-            "category": row["category"],
-            "difficulty": row["difficulty"],
-            "chunk_idx": row["chunk_idx"],
-            "chunk_path": row["chunk_path"],
-            "start_sec": row["start_sec"],
-            "end_sec": row["end_sec"],
-            "events_in_window": len(events_in_window),
-            "model": row["model"],
-            "model_output_tokens": row["completion_tokens"],
-            "n_samples": len(samples),
-            "judge_prompt_tokens": res.get("judge_prompt_tokens", 0),
-            "judge_completion_tokens": res.get("judge_completion_tokens", 0),
-            "judge_errors": "; ".join(res.get("errors") or []) or None,
-        }
-        # Per-axis means and stds
-        for axis in AXES:
-            vals = [s.get(axis) for s in samples if isinstance(s.get(axis), (int, float))]
-            base[f"{axis}_mean"] = round(sum(vals) / len(vals), 3) if vals else None
-            base[f"{axis}_std"] = round((sum((v - base[f"{axis}_mean"]) ** 2 for v in vals) / len(vals)) ** 0.5, 3) if len(vals) >= 2 else None
-        # Concatenate the rationales (sample 0) for inspection
-        if samples:
-            s0 = samples[0]
-            base["application_recognition_reasoning"] = s0.get("application_recognition_reasoning")
-            base["text_reading_reasoning"] = s0.get("text_reading_reasoning")
-            base["action_accuracy_reasoning"] = s0.get("action_accuracy_reasoning")
-            base["task_understanding_reasoning"] = s0.get("task_understanding_reasoning")
-            base["hallucination_reasoning"] = s0.get("hallucination_reasoning")
-            base["key_failure"] = s0.get("key_failure")
-        out_rows.append(base)
-
+    # Build final output dataframe — reuse build_row_dict for consistency with incremental saves.
+    out_rows = [build_row_dict(i, results[i]) for i in range(len(per_row))]
     out_df = pd.DataFrame(out_rows)
 
     # If resume mode: merge with the existing parquet, preferring fresh rows
