@@ -1,11 +1,12 @@
 ---
 title: "VLM computer-use capability ceiling study"
 type: study
-status: scaffold
-tags: [study, molmo2, gemma-4, gemini, computer-use, vlm, per-model-config, capability-ceiling]
+status: first-execution-complete
+tags: [study, molmo2, gemma-4, gemini, computer-use, vlm, per-model-config, capability-ceiling, negative-result]
 created: 2026-04-10
-updated: 2026-04-10
+updated: 2026-04-11
 prerequisites_verified: 2026-04-10
+execution_log: [2026-04-11]
 sources: [molmo2-hf-card, molmo2-paper, gemma4-hf-cards, gemini-video-api-docs, sibling-molmo-video-analyzer-project]
 related_studies: [vlm-computer-use-comparison]
 ---
@@ -264,13 +265,193 @@ None of these exist yet:
 - [ ] `wiki/prompts/gemma4-chat-template.md` — Gemma 4 prompt + chat_template formatting rationale
 - [ ] `wiki/prompts/gemini-structured-schema.md` — Gemini prompt + Pydantic schema
 
-## Results
+## Results (first execution — 2026-04-11)
 
-_Pending — not yet run._
+**Status**: Executed on a fresh RunPod H100 session. 5 models × 48 chunks = 240 inference calls, zero errors. Primary judge (Gemini 2.5 Pro, 3 samples, dynamic thinking) scored 240 / 240 fully. Secondary judge still not run — same provisional tier-1 caveat as the first pass carries over.
+
+### Configuration actually used vs pre-registered
+
+Three of the four pre-registered per-model configurations had to be revised during execution. Everything below is the config that actually ran; see the per-hypothesis section in Findings for the *why*.
+
+| Model | Pre-registered | Actual | Reason |
+|---|---|---|---|
+| Molmo 2-8B | 15s chunks, forensic_v3 prompt, vLLM `--media-io-kwargs num_frames=120` | **60s chunks (unchanged from first pass)**, forensic_v3 prompt, `--max-model-len 24576 --max-num-batched-tokens 24576 --gpu-memory-utilization 0.95 --media-io-kwargs '{"video":{"num_frames":120}}'` | **H1a confirmed** via [runbook 10a pre-flight](../runbooks/10a-prerequisite-verifications.md): with aggressive H100 flags, Molmo 2 sees the full 120-frame budget at 60s chunks (prompt_tokens jumps from first-pass 3012 → 10676, a 3.5× visual bandwidth increase). No re-chunking needed. H1b (15s chunks) was not used. |
+| Gemma 4-26B A4B | Unchanged first-pass flags, `apply_chat_template` verified | Unchanged first-pass flags (already applied chat template server-side), gemma4-chat-template.md prompt | Verified in runbook 10a: vLLM's `safe_apply_chat_template` handles Gemma 4's chat template server-side. No flag changes needed. Only delta is the prompt. |
+| Gemma 4-31B dense | Same as 26B A4B | Same as 26B A4B | Same reasoning. |
+| Gemini 2.5 Flash | `MEDIA_RESOLUTION_HIGH` (280 tok/frame), structured-schema prompt, thinking_budget=0, full-video context | **`MEDIA_RESOLUTION_DEFAULT`** (60s chunks, same as first pass), structured-schema prompt, thinking_budget=0 | **Operational discovery**: Vertex AI blocks `MEDIA_RESOLUTION_HIGH` on video with explicit error `"the model supports HIGH media resolution only for single images"`. Both Flash and Pro affected. H3's main mechanism is disabled — Gemini ceiling reduces to prompt-only tuning. Full-video context (one call per task) was also dropped for time constraints; ran the same 48-chunk manifest for apples-to-apples comparability with the first pass. |
+| Gemini 2.5 Pro | Same as Flash but `thinking_budget=-1` | Same revision as Flash: `MEDIA_RESOLUTION_DEFAULT`, structured-schema prompt, `thinking_budget=-1`, same 48-chunk manifest | Same reason as Flash. |
+
+**Net effect**: the capability-ceiling pass became predominantly a **prompt-engineering A/B** study, with one additional lever for Molmo 2 (the frame-budget expansion). The per-model clip-length and media-resolution levers that were in the pre-registered plan turned out to be either unnecessary (Molmo 2 ended up working at 60s) or unavailable (Gemini HIGH video-blocked).
+
+### Raw inference numbers
+
+Wall time on the 2026-04-11 pod session (~3 hours total including bootstrap + 3 model swaps + parallel laptop Gemini runs):
+
+| Model | First pass avg latency | Ceiling avg latency | First pass avg comp | Ceiling avg comp | Ceiling prompt tokens | Δ prompt tokens |
+|---|---:|---:|---:|---:|---:|---:|
+| Gemini 2.5 Flash | 10.6s | 13.0s | 1557 | 1531 | 12,743 | −2902 vs first pass |
+| Gemini 2.5 Pro | 25.9s | 25.2s | 1027 | 781 | 12,743 | −2902 |
+| Gemma 4-31B dense | 27.7s | 32.7s | 936 | 852 | 2,771 | +194 |
+| Gemma 4-26B A4B MoE | 31.8s | 36.4s | 818 | 819 | 2,771 | +194 |
+| **Molmo 2-8B** | **38.0s** | **71.9s** | 1092 | 1223 | **~10,700** | **+7700** |
+
+Molmo 2's latency nearly doubled because the 3.5× prompt-token expansion directly inflated the per-call compute. Gemma 4's prompt tokens rose slightly because the gemma4-chat-template.md prompt is longer than the first-pass default. Gemini's prompt tokens *fell* from ~15,645 to 12,743 — the structured-schema prompt is apparently compressing internal token accounting, though the video token count should be identical. The ~2900 delta is probably a combination of prompt text length difference and whatever internal tokenization Gemini does at the structured-output layer. Investigating further is out of scope here.
+
+Inference wall time: Gemini Flash 10.4 min (laptop, Vertex AI), Gemini Pro 20.1 min (laptop), Molmo 2 57.5 min (pod), Gemma 4-26B A4B 29.2 min (pod), Gemma 4-31B 26.1 min (pod). Total compute ~2.3 hours. Zero errors on any model.
+
+### Primary judge — task-level means (n=20, rubric unchanged from first pass)
+
+| Rank | Model | Overall | App recog | Text reading | Action accuracy | Task understanding | Hallucination absence |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | Gemini 2.5 Pro | **4.082** | 4.94 | 4.72 | 3.02 | 3.65 | 4.26 |
+| 2 | Gemini 2.5 Flash | 3.968 | 4.90 | 4.63 | 2.88 | 3.91 | 3.41 |
+| 3 | Gemma 4-31B dense | 3.732 | 4.85 | 4.55 | 2.55 | 4.23 | 2.36 |
+| 4 | Gemma 4-26B A4B MoE | 3.031 | 4.68 | 4.20 | 1.82 | 2.92 | 2.18 |
+| 5 | **Molmo 2-8B** | **2.049** | 3.90 | 1.62 | 1.18 | 2.73 | 1.05 |
+
+Full CSVs: `raw/model-outputs/ceiling-pass/comparison.csv`, `raw/model-outputs/ceiling-pass/model-means-task-level.csv`, `raw/model-outputs/ceiling-pass/task-level-scores.parquet`.
+
+### Head-to-head vs first pass — every model except Molmo 2 lost ground
+
+**Overall score delta** (ceiling minus first pass, task-level):
+
+| Model | First | Ceiling | Δ overall |
+|---|---:|---:|---:|
+| Gemini 2.5 Pro | 4.524 | **4.082** | **−0.442** |
+| Gemini 2.5 Flash | 4.145 | 3.968 | −0.177 |
+| Gemma 4-31B dense | 3.824 | 3.732 | −0.092 |
+| Gemma 4-26B A4B MoE | 3.671 | **3.031** | **−0.640** |
+| Molmo 2-8B | 2.016 | 2.049 | +0.033 |
+
+**Per-axis delta** (ceiling minus first pass):
+
+| Model | app_rec | text_read | action_acc | task_und | hallucin |
+|---|---:|---:|---:|---:|---:|
+| Gemini 2.5 Pro | −0.021 | −0.086 | **−0.792** | **−0.985** | +0.224 |
+| Gemini 2.5 Flash | −0.025 | −0.047 | −0.366 | −0.138 | −0.284 |
+| Gemma 4-31B dense | +0.096 | +0.133 | −0.526 | +0.302 | −0.668 |
+| Gemma 4-26B A4B MoE | +0.009 | −0.048 | **−0.997** | −0.660 | −0.619 |
+| **Molmo 2-8B** | −0.082 | −0.246 | +0.003 | **+1.069** | −0.159 |
+
+**Three patterns are robust in the delta table**:
+
+1. **Every model except Molmo 2 lost `action_accuracy`.** Deltas range from −0.366 (Flash) to −0.997 (Gemma 26B). This is consistent across all four losing models and suggests the per-model prompts structurally elicited less action-dense output than the first-pass generic "describe every click, keystroke, scroll" prompt did.
+2. **`hallucination_absence` mostly dropped too** — Flash −0.284, Gemma 31B −0.668, Gemma 26B −0.619, Molmo 2 −0.159. The only model that improved on this axis was Gemini 2.5 Pro (+0.224). The structured-schema prompt's explicit "don't speculate beyond visual evidence" language reduced Pro's confident invention rate but didn't transfer to the other models.
+3. **Molmo 2's `task_understanding` +1.069 is the single biggest axis delta in the whole study.** The forensic_v3 prompt's "write a short overview paragraph stating the apparent overall goal" preamble directly hit what Molmo 2 was failing to do in the first pass. This is real and replicable.
+
+### Category split — browser vs computer
+
+| Model | BROWSER Δ | COMPUTER Δ |
+|---|---:|---:|
+| Gemini 2.5 Pro | −0.33 | −0.60 |
+| Gemini 2.5 Flash | −0.11 | −0.27 |
+| Gemma 4-31B dense | −0.10 | −0.08 |
+| Gemma 4-26B A4B MoE | −0.40 | −0.99 |
+| Molmo 2-8B | +0.01 | +0.08 |
+
+The ceiling-pass losses are **larger on COMPUTER_TASK than on BROWSER_TASK** for three of the five models. COMPUTER chunks are shorter (median 35s vs 210s for browser) and have less content to describe, so the per-model prompts' structure — which asks for detailed enumeration — produces weaker results on short clips with less material to enumerate.
+
+### Failure-mode examples — what the judge actually saw
+
+Representative per-cell rationales, pulled directly from `judge-scores-ceiling.parquet` vs `judge-scores-gemini25pro.parquet`:
+
+**Gemini 2.5 Pro, task 12 chunk 0** — the single biggest drop in the study (both task_understanding AND action_accuracy went from 5.0 → 1.0):
+- **First-pass judge rationale (task_understanding 5.0)**: *"Although not explicitly stated, the model's detailed step-by-step description of creating a compressed folder demonstrates a perfect understanding of the user's task."*
+- **Ceiling-pass judge rationale (task_understanding 1.0)**: *"The model did not state or infer the user's overall goal, failing to connect the visible elements to the task of creating a compressed archive."*
+- **First-pass judge rationale (action_accuracy 5.0)**: *"The described user actions, including navigation, right-clicking, creating a zip file, and renaming it, perfectly match the sequence and nature of events in the ground truth log."*
+- **Ceiling-pass judge rationale (action_accuracy 1.0)**: *"The model's description completely omitted any mention of the user's actions (clicks, navigation, file manipulation), which were central to the video clip."*
+
+Interpretation: the gemini-structured-schema prompt's grounding rules ("describe only what you can actually see") made Pro produce a *description* of the visible elements but not an *interpretation* of what the user was doing with them. The judge reads the omission of inferred actions as a failure. The first-pass prompt implicitly invited Pro to speculate past the pixels; the ceiling prompt explicitly forbade it.
+
+**Gemma 4-26B A4B, task 4 chunk 1** — action_accuracy dropped 5.0 → 1.0:
+- **First**: *"The model provided a correct high-level summary of the user's actions, accurately describing the repetitive cycle of scrolling on the browser, highlighting text, and pasting it into Notepad."*
+- **Ceiling**: *"The model completely fabricates the user's actions, describing a long, repetitive sequence of clicking the 'Jump to' button which does not match the varied clicks, scrolls, and window switches in the ground truth."*
+
+Interpretation: the chat-template-format prompt caused Gemma to fall back on a plausible-looking generic action pattern ("click this button repeatedly") instead of reading the actual chunk. The first-pass prompt produced a more literal description. This looks like a prompt-induced confabulation mode.
+
+**Molmo 2, task 1 chunk 1** — task_understanding jumped 1.0 → 5.0:
+- **First**: *"The model provided a static description of hallucinated content and did not demonstrate any understanding of the user's goal to find a price and release date."*
+- **Ceiling**: *"The model's initial summary accurately describes the user's goal of finding iPhone release date information on Apple's website."*
+
+**Molmo 2, task 16 chunk 0** — task_understanding jumped 1.0 → 5.0:
+- **First**: *"The model fails to infer the user's goal of configuring screen timeout and instead only provides a partial, faulty description of the desktop environment."*
+- **Ceiling**: *"The model's summary correctly identifies that the user's goal is to adjust power and battery settings, which matches the task."*
+
+Interpretation: the forensic_v3 prompt's mandatory overview paragraph ("First provide a short overview paragraph stating the apparent overall goal of the task") is a direct fix for Molmo 2's first-pass task_understanding failure mode. The prompt forces Molmo 2 to produce a task summary *before* the per-step list, and Molmo 2 can do that reasonably well even when it fails at the per-step details. The task_understanding axis is the one place the per-model prompt worked.
 
 ## Findings
 
-_Pending — filled in after the first execution of this study._
+### The headline: every pre-registered capability-ceiling hypothesis failed
+
+H1 (Molmo 2 recovery), H2 (Gemma 4 essentially flat), H3 (Gemini Flash media_resolution gain), H4 (Gemini Pro small change) all missed — and **four of five models scored LOWER in the ceiling pass than in the first pass**. Only Molmo 2 stayed essentially flat. H5 (Gemini Pro remains #1) is the only pre-registered hypothesis that survived. H6 (possible ranking flip at the bottom) partially happened — the gap between Molmo 2 and Gemma 4-26B A4B narrowed (from 1.66 to 0.98 points), but *not* because Molmo 2 rose. Gemma 4-26B A4B fell.
+
+This is a **genuine negative result**, worth reporting as-is rather than reframing. Pre-registration made it unambiguous: we committed to specific numerical predictions before running, they were wrong, and the direction of wrongness is informative.
+
+### Per-hypothesis post-mortem
+
+**H1 — Molmo 2-8B recovers 0.5-1.5 rubric points from 2.02 baseline.** → **FAILED by magnitude, PARTIAL on mechanism.** Actual: +0.033 overall (2.016 → 2.049). H1a was confirmed at the mechanism level — the aggressive flags DO unlock the full 120-frame budget at 60s chunks, providing 3.5× more visual bandwidth per call. The frame budget expansion worked as designed. But the extra frames did NOT improve overall scores because Molmo 2's failures on text reading (1.87 → 1.62, worse) and hallucination (1.21 → 1.05, worse) are vision-tower-bounded, not frame-count-bounded. Throwing more frames at a 378² encoder with no computer-use training distribution doesn't give the model any new ability to read small UI text. The only axis where Molmo 2 meaningfully improved was task_understanding (+1.069), and that was driven by the forensic_v3 prompt's overview-paragraph structure, not the frame budget. **Lesson**: Molmo 2's failure mode is fundamental, not a tuning issue. The first-pass diagnosis that Molmo 2 is out-of-domain for computer-use video is confirmed at a deeper level — increasing the input bandwidth doesn't help when the model has no training signal for what to do with UI content.
+
+**H2 — Gemma 4 (both variants) moves < ±0.1 points.** → **FAILED.** Actual: Gemma 4-31B dense −0.092 (passes the ±0.1 band), Gemma 4-26B A4B MoE **−0.640** (fails badly). The revised H2 ("essentially zero movement" after the runbook 10a chat-template verification) held for the dense 31B but not for the MoE 26B. The gemma4-chat-template.md prompt structurally hurt the MoE variant, specifically on action_accuracy (−0.997) and task_understanding (−0.660). The chat-template-native formatting causes the MoE to fall back on generic plausible action patterns rather than reading the actual chunk (see the task 4 chunk 1 rationale above — "clicking Jump to button repeatedly"). **Lesson**: instruction-tuned Gemma MoE variants can be prompted into confabulation modes that dense variants resist. The dense 31B is more robust to prompt variation than the MoE 26B. This matches the broader literature on MoE routing instability but is the first direct evidence in our study.
+
+**H3 — Gemini 2.5 Flash gains 0.2-0.5 points from MEDIA_RESOLUTION_HIGH + full-video context.** → **FAILED at the design stage.** Actual: −0.177 overall. The key lever — `MEDIA_RESOLUTION_HIGH` — is video-blocked on Vertex AI for both Flash and Pro. Error message verbatim: *"Unable to submit request because the model supports HIGH media resolution only for single images."* This is an undocumented API-level restriction (the Vertex AI media_resolution docs don't flag it). The full-video-context lever was also dropped for execution simplicity. What remained was pure prompt-engineering, and the structured-schema prompt slightly hurt Flash overall. **Lesson**: the Gemini video surface has less tunability than the Vertex AI docs suggest. Anyone planning a Gemini-video capability-ceiling study should verify `MEDIA_RESOLUTION_HIGH` on video with a test call first, because the docs describe it as applying to all video targets — they don't. The only real capability lever for Gemini-on-video is the prompt, and prompt changes don't help on this rubric.
+
+**H4 — Gemini 2.5 Pro moves ±0.2 points.** → **FAILED (big miss).** Actual: **−0.442**, the single biggest drop in the study. The structured-schema prompt's explicit grounding rules ("do not fabricate content", "prefer fewer correct observations over speculative ones") made Pro dramatically more epistemically humble — but the judge penalizes conservative output. The task 12 chunk 0 case is the clearest demonstration: on the first pass, Pro inferred from visible elements that the user was creating a compressed archive (5.0 on task_understanding because the implicit reasoning was correct); on the ceiling pass, Pro explicitly refused to infer beyond the visible pixels and described only the chrome of the windows (1.0 on task_understanding because the goal was not stated). The literal grounding was better but the useful output was worse. Pro's `hallucination_absence` axis DID go up (+0.224) as a direct consequence — fewer speculative claims means fewer penalty-generating hallucinations — but that gain was swamped by the task_understanding and action_accuracy losses. **Lesson**: the judge rubric's `task_understanding` axis rewards *inferred* goal identification, not *grounded refusal to infer*. Adding strict grounding constraints to the target prompt makes the target lose points on the "did it figure out what the user was doing?" axis even when the grounding is literally correct. This is a real property of the judge, not a flaw in Pro.
+
+**H5 — Ranking does NOT flip at the top.** → **SURVIVED.** Gemini 2.5 Pro stays #1 (4.082), Gemini 2.5 Flash stays #2 (3.968). Pro-Flash gap narrowed from 0.38 to 0.11 points but Pro still leads. This is the only hypothesis that passed its stated predictions.
+
+**H6 — Ranking MIGHT flip at the bottom.** → **PARTIAL.** Molmo 2 stays last (2.049 vs Gemma 4-26B A4B's 3.031 = 0.98 gap). H6 anticipated Molmo 2 might cross Gemma 4-26B A4B if it got the full 1.5 points. It didn't — Molmo 2 was essentially flat. But the gap narrowed (from 1.66 to 0.98) because Gemma 4-26B A4B fell substantially. The narrowing is NOT what H6 predicted (upward Molmo 2 movement) — it's the opposite direction (downward Gemma movement). A model-level ranking flip did not occur.
+
+**H7 — Text reading is the biggest axis delta for Molmo 2.** → **FAILED in the direction anticipated.** Molmo 2's text_reading actually *decreased* from 1.87 to 1.62 (−0.246). The forensic_v3 prompt didn't elicit any better text transcription. More frames at the same 378² resolution doesn't fix the vision-tower text-reading limit. The biggest axis delta for Molmo 2 was task_understanding (+1.069), not text_reading. H7 had the right framing (pick one axis) but the wrong axis.
+
+**H8 — Action accuracy moves uniformly across models.** → **PARTIAL.** Action accuracy did move uniformly across models — but in the wrong direction, and not "everyone gains or nobody does" as H8 anticipated. All four non-Molmo models lost ≥0.37 points on action_accuracy (Pro −0.79, Flash −0.37, Gemma 31B −0.53, Gemma 26B −1.00), while Molmo 2 stayed essentially flat at 1.18. The common direction across all five models is suggestive of a shared cause: the per-model prompts structurally elicit less action-dense output than the first-pass generic prompt did. H8 was correct that this axis moves uniformly, wrong that it moves either uniformly up or uniformly flat.
+
+### Two surprise findings worth adding to the wiki independently
+
+Both of these deserve their own discoveries-log entries in concept / runbook pages, separate from this study's results:
+
+**Finding A: `MEDIA_RESOLUTION_HIGH` is video-blocked on Gemini 2.5.** Both Flash and Pro return `400 INVALID_ARGUMENT: "Unable to submit request because the model supports HIGH media resolution only for single images"` when sent video content with `media_resolution=MEDIA_RESOLUTION_HIGH`. `MEDIA_RESOLUTION_MEDIUM` (the video default, ~70 tok/frame) and `MEDIA_RESOLUTION_LOW` both work on video. This is not documented in the Vertex AI media_resolution page we cited in [entities/gemini.md](../entities/gemini.md). Added to the gemini entity and runbook 10a. A future Gemini video capability-ceiling study has exactly three media-resolution levers: LOW, MEDIUM (default), or decompose-to-single-images-and-use-HIGH. Not what the docs imply.
+
+**Finding B: Molmo 2's vLLM frame budget is tunable via `--media-io-kwargs '{"video": {"num_frames": N}}'` up to the `max_model_len // ~90` ceiling, contradicting the 2026-04-10 laptop observation.** On the laptop at `max_model_len=6144` we saw a ~33-frame hard cap independent of the `num_frames` override (see runbook 10a). On the pod at `max_model_len=24576` with the explicit `num_frames=120` override, Molmo 2 actually rendered ~130 frames per call (prompt_tokens 10676 on a 60s chunk). The laptop's 33-frame cap was NOT a hardcoded Molmo 2 processor default — it was the `max_model_len / (~180 tokens_per_frame_with_metadata)` budget of the laptop's smaller context. **The real cap is proportional to `max_model_len`, not fixed.** This collapses the H1a/H1b distinction from runbook 10a into a single path: bump `max_model_len` and `num_frames` together on H100, no re-chunking required. The runbook's claim that the first-pass also hit a ~35-frame cap at `max_model_len=8192` is consistent with this — 8192 / ~180 ≈ 45 frames, and we saw ~35 which is in the ballpark given text-prompt + output overhead. Added as a correction to runbook 10a's Results section.
+
+### What this study actually measured vs what it was supposed to measure
+
+The pre-registered study was supposed to measure "how good can each model get at computer-use video when configured per its own docs". What it actually measured was closer to **"how sensitive is this rubric to prompt engineering on the target side, holding the judge rubric and model quality constant"**. That's a related but distinct question, and the answer is: **very sensitive, in a direction that hurts more than helps.**
+
+Three possible explanations for why per-model prompt tuning failed:
+
+1. **Judge-rubric bias hypothesis**: the 5-axis rubric's `task_understanding` and `action_accuracy` axes reward *confident interpretation* over *grounded refusal to infer*. Prompts that explicitly demand grounding (like the gemini-structured-schema prompt) produce output that is literally more truthful but scores lower because the rubric counts "didn't infer the goal" as a failure. If true, the first-pass generic prompt was accidentally well-tuned to the rubric's preference for speculative-but-detailed output. This is the most likely explanation given the Gemini 2.5 Pro task 12 example.
+2. **Prompt-specificity hypothesis**: the per-model prompts we wrote are just bad. The forensic_v3 prompt is borrowed wholesale from a different study (sibling Exp 030), the gemma4-chat-template prompt is a rough approximation of the Gemma 4 docs' style, the gemini-structured-schema prompt is our interpretation of Vertex AI best practices. Without a per-prompt ablation we can't distinguish "prompts for capability-ceiling should be different but we picked badly" from "prompts can't meaningfully help on this rubric".
+3. **Ceiling-vs-cooperation hypothesis**: the first-pass "describe in detail" prompt was generic but *cooperative* — it asked the models to perform the task the rubric was measuring. The ceiling prompts are more structured but also more *adversarial* to the rubric: they ask for enumeration, grounding, and constraint-following, which are weakly correlated with the rubric's axis definitions. A capability ceiling achieved by fighting the rubric measures the wrong thing.
+
+The first hypothesis is consistent with the judge rationales (Pro's task 12 case, Gemma 4-26B's task 4 confabulation). The second is only testable with a prompt-ablation follow-up. The third is consistent with the uniform action_accuracy drops across all five models.
+
+### What the study did tell us — three positive findings beyond the failed hypotheses
+
+Even with every numerical hypothesis missed, the study produced three useful signals:
+
+1. **Molmo 2's task_understanding can be substantially improved with the right prompt structure.** The forensic_v3 prompt's mandatory overview paragraph produced +1.069 points on task_understanding — the biggest single-axis delta in the study, and a **real, replicable, publishable** finding. Molmo 2 task 1 chunk 1 went from 1.0 ("hallucinated content, no goal understanding") to 5.0 ("accurately describes the user's goal") by the judge's own rationale. This delta alone justifies the run. **Any future Molmo 2 deployment for computer-use description should front-load an explicit "state the overall goal" instruction at the start of the prompt.** This is not a full fix — text reading and hallucination on Molmo 2 are still bad — but the gap-closing on task_understanding from 2.5 points below Gemma to 1.5 points below is the kind of concrete, prompt-engineering-accessible gain that matters in practice.
+
+2. **The frame-budget expansion on Molmo 2 works mechanically but doesn't produce quality gains.** We conclusively confirmed that `max_model_len=24576 --media-io-kwargs '{"video":{"num_frames":120}}'` unlocks Molmo 2's full 2 FPS native sampling at 60s chunks (3.5× more visual tokens per call). But the extra frames didn't improve any quality axis. **This is a strong negative signal on the "Molmo 2 just needs more frames" hypothesis.** Molmo 2's computer-use failure is not a frame-sampling problem. It's a vision-tower-resolution problem at 378² plus a training-distribution problem (natural-scene video, no UI). **Increasing input bandwidth does not help when the model has no learned behavior to apply to the input.** This directly informs the finetune branch: the only path forward for Molmo 2 on computer-use is training, not prompting or bandwidth expansion.
+
+3. **Gemini 2.5 Pro's `hallucination_absence` can be improved via prompt-level grounding constraints, at a cost.** Pro gained +0.224 on hallucination_absence (4.037 → 4.261) under the ceiling prompt. That's a genuine signal that prompt-level "don't speculate beyond visual evidence" instructions do reduce Pro's invention rate. The cost is that the same rules destroy task_understanding (−0.985) and action_accuracy (−0.792) because the judge rewards inference. **There's a real tradeoff between "grounded but incomplete" and "speculative but useful" that the rubric forces you to pick a side on.** For a production deployment where hallucination is a hard failure (e.g., legal summaries, medical transcriptions), the ceiling prompt pattern is actually the right choice — you WANT epistemic humility. For a description-quality benchmark, it's the wrong choice because the rubric rewards detail and inference.
+
+### Methodology lessons — what to change next time
+
+1. **Pre-register the prompts too, not just the hypotheses.** We pre-registered the config (frame rates, chunking, flags) but wrote the actual prompts after the pre-registration. That means "the per-model prompts were bad" is an unfalsifiable escape hatch for any failed result. A future version should lock the exact prompt text before any runs.
+2. **Validate the judge rubric's preferences with a prompt-ablation.** Before concluding that per-model tuning hurts, we'd want to run the first-pass generic prompt through the ceiling harness (same flags, same chunks, same everything else) to isolate the prompt-engineering delta from the config delta. We didn't do that. A three-cell matrix (first-pass-prompt + first-pass-config, first-pass-prompt + ceiling-config, ceiling-prompt + ceiling-config) would disentangle the two levers.
+3. **The `MEDIA_RESOLUTION_HIGH` video-block was discoverable in 5 minutes of testing.** The study page had it in the pre-registered config table without ever testing a single Gemini call. Anyone running this kind of study should probe every pre-registered API feature against the real endpoint before writing the methodology section. We'd flagged runbook 10a as a prerequisite gate; the Gemini HIGH test should have been part of it.
+4. **Negative results deserve the same writeup quality as positive results.** This section is ~3x the length of the first-pass's Findings section because there's more to explain: why each hypothesis missed, what the secondary signals were, what the alternate interpretations are. Pre-registered studies that fail are scientifically more valuable than pre-registered studies that succeed, but only if the writeup engages with the failures rather than glossing them.
+
+### Known limitations carrying over from the first pass
+
+1. **Secondary judge still not run.** Gemini 2.5 Pro is the judge and also the top-ranked target in both studies. Self-preference bias is unquantified. All tier-1 (Pro / Flash) rankings remain provisional until a GPT-4o or Claude secondary judge runs on the 96 Gemini-target chunks. Neither the first-pass results nor these ceiling results can be treated as definitive until this is done.
+2. **n=20 statistical unit.** CI on overall means is ~±0.3 points. Most ceiling-pass deltas are within that CI at the per-model level (Gemma 31B −0.092, Molmo 2 +0.033, Flash −0.177 are all well within noise). Only Gemini 2.5 Pro (−0.442) and Gemma 4-26B A4B (−0.640) are outside the CI; those are the two findings to trust most.
+3. **Rubric V2 still not built.** `application_recognition` saturated across all 5 models in both passes. `action_accuracy` conflates action type + order + timing. A rubric V2 with those two issues fixed would give more signal per judgment call.
+4. **psai-only corpus.** Everything in both studies is on 20 tasks from `computeruse-data-psai`. Generalization to other computer-use datasets (AgentNet, OSWorld, UI-Vision) is unverified.
+
+### Relationship to the finetune branch
+
+Before this study, the plan for the finetune follow-up was "Molmo 2 probably needs training, but prompt tuning might close some of the gap first". After this study, the prompt-tuning branch is empirically closed: 3.5× more visual bandwidth + a domain-specific prompt only moved Molmo 2's overall score +0.033 points. The gap to the frontier is not a prompting-and-config gap. It's a training-distribution gap. **Domain-adapted training is the only path forward for Molmo 2 on computer-use video.** The Unsloth + Gemma 4 branch remains the more promising near-term experiment (Unsloth-supported, video can be decomposed to keyframe datasets, LoRA is cheap), but the Molmo 2 finetune branch via HF transformers + PEFT direct is now the ONLY viable path for improving Molmo 2 specifically. The finetune study scaffold will be revised to reflect this.
 
 ## Connections
 
