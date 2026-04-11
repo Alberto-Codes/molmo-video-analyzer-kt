@@ -7,6 +7,11 @@ Usage:
         --model hosted_vllm/allenai/Molmo2-8B \
         --api-base http://127.0.0.1:8000/v1 \
         --out molmo2-8b.parquet
+
+Optional flags for the capability-ceiling pass:
+    --prompt-file wiki/prompts/molmo2-forensic-v3.md   # per-model prompt override
+    --manifest raw/datasets/psai-first-pass/manifest-ceiling.json  # per-model chunks
+    --out-dir raw/model-outputs/ceiling-pass           # separate output dir
 """
 import argparse
 import json
@@ -18,10 +23,10 @@ import pandas as pd
 
 litellm.set_verbose = False
 
-MANIFEST_PATH = Path("/workspace/molmo-video-analyzer-kt/raw/datasets/psai-first-pass/manifest.json")
-OUTPUT_DIR = Path("/workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass")
+DEFAULT_MANIFEST = Path("/workspace/molmo-video-analyzer-kt/raw/datasets/psai-first-pass/manifest.json")
+DEFAULT_OUTPUT_DIR = Path("/workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass")
 
-PROMPT = """You are analyzing a screen recording of a user performing a computer task.
+DEFAULT_PROMPT = """You are analyzing a screen recording of a user performing a computer task.
 
 Describe what happens in this video in detail. Include:
 
@@ -34,21 +39,45 @@ Describe what happens in this video in detail. Include:
 Be precise and grounded in what you actually see. Do not speculate beyond the visual evidence. If text is too small to read, say so explicitly rather than guessing."""
 
 
+def load_prompt(prompt_file: str | None) -> str:
+    """Load a prompt from a file, stripping YAML frontmatter if present."""
+    if not prompt_file:
+        return DEFAULT_PROMPT
+    text = Path(prompt_file).read_text()
+    # Strip leading YAML frontmatter block if present (--- ... ---)
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end != -1:
+            text = text[end + 5:]
+    return text.strip()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="LiteLLM model string")
     ap.add_argument("--api-base", required=True, help="vLLM server URL")
     ap.add_argument("--api-key", default="EMPTY")
-    ap.add_argument("--out", required=True, help="Output parquet filename (relative to OUTPUT_DIR)")
+    ap.add_argument("--out", required=True, help="Output parquet filename (relative to --out-dir)")
+    ap.add_argument("--out-dir", default=str(DEFAULT_OUTPUT_DIR), help="Output directory (default: first-pass dir)")
+    ap.add_argument("--manifest", default=str(DEFAULT_MANIFEST), help="Path to manifest.json (default: first-pass manifest)")
+    ap.add_argument("--prompt-file", default=None, help="Path to a prompt file (markdown, frontmatter-stripped). Default: built-in first-pass prompt.")
     ap.add_argument("--max-tokens", type=int, default=1200)
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--limit", type=int, default=0, help="Only process N chunks (0 = all)")
     args = ap.parse_args()
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = OUTPUT_DIR / args.out
+    PROMPT = load_prompt(args.prompt_file)
+    if args.prompt_file:
+        print("Prompt:  " + args.prompt_file + " (" + str(len(PROMPT)) + " chars)")
+    else:
+        print("Prompt:  built-in default (" + str(len(PROMPT)) + " chars)")
 
-    manifest = json.loads(MANIFEST_PATH.read_text())
+    output_dir = Path(args.out_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    out_path = output_dir / args.out
+
+    manifest_path = Path(args.manifest)
+    manifest = json.loads(manifest_path.read_text())
     tasks = manifest["tasks"]
     jobs = []
     for task in tasks:
@@ -66,7 +95,7 @@ def main():
     t_total_start = time.time()
 
     for i, (task, chunk) in enumerate(jobs):
-        chunk_abs = (MANIFEST_PATH.parent / chunk["chunk_path"]).resolve()
+        chunk_abs = (manifest_path.parent / chunk["chunk_path"]).resolve()
         file_url = "file://" + str(chunk_abs)
 
         t0 = time.time()

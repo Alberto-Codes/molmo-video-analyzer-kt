@@ -5,9 +5,18 @@ LiteLLM's Vertex AI video adapter silently drops `video_url` content (confirmed
 
 Sends each chunk as `inline_data` (base64 video bytes embedded in the request).
 
-Usage:
-    python3 run_gemini_harness.py --model gemini-2.5-flash --out gemini-2.5-flash.parquet
-    python3 run_gemini_harness.py --model gemini-3-pro-preview --out gemini-3.1-pro.parquet
+Usage (first-pass apples-to-apples):
+    python3 run_gemini_harness.py --model gemini-2.5-flash --out gemini-2.5-flash.parquet --thinking-budget 0
+    python3 run_gemini_harness.py --model gemini-2.5-pro --out gemini-2.5-pro.parquet --thinking-budget -1 --max-tokens 3000
+
+Usage (capability-ceiling pass 2 — higher media resolution + optional full-video manifest):
+    python3 run_gemini_harness.py --model gemini-2.5-flash \
+        --out gemini-2.5-flash-ceiling.parquet \
+        --media-resolution HIGH \
+        --manifest raw/datasets/psai-first-pass/manifest-ceiling.json \
+        --out-dir raw/model-outputs/ceiling-pass \
+        --prompt-file wiki/prompts/gemini-structured-schema.md \
+        --thinking-budget 0 --max-tokens 3000
 """
 import argparse
 import json
@@ -18,10 +27,10 @@ import pandas as pd
 from google import genai
 from google.genai import types
 
-MANIFEST_PATH = Path("/workspace/molmo-video-analyzer-kt/raw/datasets/psai-first-pass/manifest.json")
-OUTPUT_DIR = Path("/workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass")
+DEFAULT_MANIFEST = Path("/workspace/molmo-video-analyzer-kt/raw/datasets/psai-first-pass/manifest.json")
+DEFAULT_OUTPUT_DIR = Path("/workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass")
 
-PROMPT = """You are analyzing a screen recording of a user performing a computer task.
+DEFAULT_PROMPT = """You are analyzing a screen recording of a user performing a computer task.
 
 Describe what happens in this video in detail. Include:
 
@@ -34,20 +43,55 @@ Describe what happens in this video in detail. Include:
 Be precise and grounded in what you actually see. Do not speculate beyond the visual evidence. If text is too small to read, say so explicitly rather than guessing."""
 
 
+# Valid media_resolution values (Vertex AI).
+# LOW = 64 tok/frame, DEFAULT/MEDIUM = 70 tok/frame, HIGH = 280 tok/frame.
+MEDIA_RESOLUTION_MAP = {
+    "LOW": "MEDIA_RESOLUTION_LOW",
+    "MEDIUM": "MEDIA_RESOLUTION_MEDIUM",
+    "HIGH": "MEDIA_RESOLUTION_HIGH",
+    "DEFAULT": None,   # omit from config, use server default
+}
+
+
+def load_prompt(prompt_file: str | None) -> str:
+    """Load a prompt from a file, stripping YAML frontmatter if present."""
+    if not prompt_file:
+        return DEFAULT_PROMPT
+    text = Path(prompt_file).read_text()
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end != -1:
+            text = text[end + 5:]
+    return text.strip()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="e.g. gemini-2.5-flash, gemini-2.5-pro, gemini-3-pro-preview")
-    ap.add_argument("--out", required=True, help="Output parquet filename (relative to OUTPUT_DIR)")
+    ap.add_argument("--out", required=True, help="Output parquet filename (relative to --out-dir)")
+    ap.add_argument("--out-dir", default=str(DEFAULT_OUTPUT_DIR), help="Output directory (default: first-pass dir)")
+    ap.add_argument("--manifest", default=str(DEFAULT_MANIFEST), help="Path to manifest.json (default: first-pass manifest)")
+    ap.add_argument("--prompt-file", default=None, help="Path to a prompt file (markdown, frontmatter-stripped). Default: built-in first-pass prompt.")
     ap.add_argument("--max-tokens", type=int, default=2000)
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--thinking-budget", type=int, default=0, help="0 disables reasoning tokens (Gemini 2.5 Flash); -1 for dynamic thinking (required for Gemini 2.5 Pro); positive int = fixed budget")
+    ap.add_argument("--media-resolution", default="DEFAULT", choices=list(MEDIA_RESOLUTION_MAP.keys()),
+                    help="Vertex AI media_resolution. HIGH = 280 tok/frame (4x default), recommended for capability-ceiling pass. Default: server default (~70 tok/frame).")
     ap.add_argument("--limit", type=int, default=0, help="Only process N chunks (0 = all)")
     args = ap.parse_args()
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = OUTPUT_DIR / args.out
+    PROMPT = load_prompt(args.prompt_file)
+    if args.prompt_file:
+        print("Prompt:  " + args.prompt_file + " (" + str(len(PROMPT)) + " chars)")
+    else:
+        print("Prompt:  built-in default (" + str(len(PROMPT)) + " chars)")
 
-    manifest = json.loads(MANIFEST_PATH.read_text())
+    output_dir = Path(args.out_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    out_path = output_dir / args.out
+
+    manifest_path = Path(args.manifest)
+    manifest = json.loads(manifest_path.read_text())
     tasks = manifest["tasks"]
     jobs = []
     for task in tasks:
@@ -59,6 +103,8 @@ def main():
     print("Model:   " + args.model)
     print("Jobs:    " + str(len(jobs)) + " chunks across " + str(len(tasks)) + " tasks")
     print("Output:  " + str(out_path))
+    media_res_value = MEDIA_RESOLUTION_MAP[args.media_resolution]
+    print("Media:   " + (media_res_value or "server default (~70 tok/frame)"))
     print()
 
     client = genai.Client()
@@ -69,13 +115,16 @@ def main():
     if args.thinking_budget is not None:
         # 0 = disabled (Flash only), -1 = dynamic (Pro), positive = fixed budget
         cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=args.thinking_budget)
+    if media_res_value is not None:
+        # Vertex AI media_resolution is set at the config level in google-genai 1.x
+        cfg_kwargs["media_resolution"] = media_res_value
     cfg = types.GenerateContentConfig(**cfg_kwargs)
 
     rows = []
     t_total_start = time.time()
 
     for i, (task, chunk) in enumerate(jobs):
-        chunk_abs = (MANIFEST_PATH.parent / chunk["chunk_path"]).resolve()
+        chunk_abs = (manifest_path.parent / chunk["chunk_path"]).resolve()
         video_bytes = chunk_abs.read_bytes()
 
         t0 = time.time()
