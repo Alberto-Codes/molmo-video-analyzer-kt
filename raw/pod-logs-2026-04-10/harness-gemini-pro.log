@@ -1,0 +1,55 @@
+Model:   gemini-2.5-pro
+Jobs:    48 chunks across 20 tasks
+Output:  /workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass/gemini-2.5-pro-full.parquet
+
+[  1/48] OK  task  1 chunk 0 (BROWSER_TASK )  33.0s 15645p+1128c
+[  2/48] OK  task  1 chunk 1 (BROWSER_TASK )  29.1s 15645p+1017c
+[  3/48] OK  task  1 chunk 2 (BROWSER_TASK )  29.6s 15645p+1058c
+[  4/48] OK  task  1 chunk 3 (BROWSER_TASK )  27.0s 15645p+1067c
+[  5/48] OK  task  1 chunk 4 (BROWSER_TASK )  27.6s 1713p+949c
+[  6/48] OK  task  2 chunk 0 (BROWSER_TASK )  27.9s 15645p+1203c
+[  7/48] OK  task  2 chunk 1 (BROWSER_TASK )  26.3s 15645p+1135c
+[  8/48] OK  task  2 chunk 2 (BROWSER_TASK )  27.4s 15645p+993c
+[  9/48] OK  task  2 chunk 3 (BROWSER_TASK )  28.8s 15645p+1378c
+[ 10/48] OK  task  2 chunk 4 (BROWSER_TASK )  18.0s 1455p+710c
+[ 11/48] OK  task  3 chunk 0 (BROWSER_TASK )  20.9s 15645p+1133c
+[ 12/48] OK  task  3 chunk 1 (BROWSER_TASK )  24.2s 15645p+115c
+[ 13/48] OK  task  3 chunk 2 (BROWSER_TASK )  30.4s 15129p+1404c
+[ 14/48] OK  task  4 chunk 0 (BROWSER_TASK )  22.5s 15645p+1105c
+[ 15/48] OK  task  4 chunk 1 (BROWSER_TASK )  30.5s 14097p+530c
+[ 16/48] OK  task  5 chunk 0 (BROWSER_TASK )  29.6s 15645p+1082c
+[ 17/48] OK  task  5 chunk 1 (BROWSER_TASK )  28.8s 15645p+899c
+[ 18/48] OK  task  5 chunk 2 (BROWSER_TASK )  23.4s 15645p+1250c
+[ 19/48] OK  task  5 chunk 3 (BROWSER_TASK )  16.0s 11517p+619c
+[ 20/48] OK  task  6 chunk 0 (BROWSER_TASK )  24.8s 15645p+1110c
+[ 21/48] OK  task  6 chunk 1 (BROWSER_TASK )  26.5s 3777p+534c
+[ 22/48] OK  task  7 chunk 0 (BROWSER_TASK )  29.5s 15387p+1266c
+[ 23/48] OK  task  8 chunk 0 (BROWSER_TASK )  28.6s 15645p+1426c
+[ 24/48] OK  task  8 chunk 1 (BROWSER_TASK )  28.3s 15645p+1129c
+[ 25/48] OK  task  8 chunk 2 (BROWSER_TASK )  26.9s 15645p+991c
+[ 26/48] OK  task  8 chunk 3 (BROWSER_TASK )  15.6s 2229p+688c
+[ 27/48] OK  task  9 chunk 0 (BROWSER_TASK )  27.1s 15645p+1166c
+[ 28/48] OK  task  9 chunk 1 (BROWSER_TASK )  18.5s 15645p+786c
+[ 29/48] OK  task  9 chunk 2 (BROWSER_TASK )  30.3s 15645p+1342c
+[ 30/48] OK  task  9 chunk 3 (BROWSER_TASK )  19.0s 7905p+812c
+[ 31/48] OK  task 10 chunk 0 (BROWSER_TASK )  24.0s 15645p+1111c
+[ 32/48] OK  task 10 chunk 1 (BROWSER_TASK )  32.1s 15645p+982c
+[ 33/48] OK  task 10 chunk 2 (BROWSER_TASK )  23.6s 15645p+1032c
+[ 34/48] OK  task 10 chunk 3 (BROWSER_TASK )  24.5s 15645p+993c
+[ 35/48] OK  task 10 chunk 4 (BROWSER_TASK )  20.2s 15645p+665c
+[ 36/48] OK  task 10 chunk 5 (BROWSER_TASK )  19.2s 3003p+796c
+[ 37/48] OK  task 11 chunk 0 (COMPUTER_TASK)  29.4s 15645p+1620c
+[ 38/48] OK  task 11 chunk 1 (COMPUTER_TASK)  19.2s 3261p+940c
+[ 39/48] OK  task 12 chunk 0 (COMPUTER_TASK)  29.2s 11001p+1083c
+[ 40/48] OK  task 13 chunk 0 (COMPUTER_TASK)  29.6s 15645p+1472c
+[ 41/48] OK  task 13 chunk 1 (COMPUTER_TASK)  25.9s 9195p+1024c
+[ 42/48] OK  task 14 chunk 0 (COMPUTER_TASK)  33.6s 7131p+1018c
+[ 43/48] OK  task 15 chunk 0 (COMPUTER_TASK)  24.7s 4809p+860c
+[ 44/48] OK  task 16 chunk 0 (COMPUTER_TASK)  25.3s 9195p+1301c
+[ 45/48] OK  task 17 chunk 0 (COMPUTER_TASK)  29.5s 11001p+1153c
+[ 46/48] OK  task 18 chunk 0 (COMPUTER_TASK)  23.4s 6099p+957c
+[ 47/48] OK  task 19 chunk 0 (COMPUTER_TASK)  28.1s 5325p+1232c
+[ 48/48] OK  task 20 chunk 0 (COMPUTER_TASK)  26.1s 6099p+1055c
+
+DONE in 1247.4s — 48 ok / 0 err, 49319 completion tokens
+Saved: /workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass/gemini-2.5-pro-full.parquet

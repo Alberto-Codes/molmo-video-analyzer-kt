@@ -1,0 +1,55 @@
+Model:   hosted_vllm/google/gemma-4-26B-A4B-it
+Jobs:    48 chunks across 20 tasks
+Output:  /workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass/gemma4-26b-a4b-full.parquet
+
+[  1/48] OK  task  1 chunk 0 (BROWSER_TASK )  39.3s 2577p+1005c
+[  2/48] OK  task  1 chunk 1 (BROWSER_TASK )  41.4s 2577p+1067c
+[  3/48] OK  task  1 chunk 2 (BROWSER_TASK )  31.5s 2577p+798c
+[  4/48] OK  task  1 chunk 3 (BROWSER_TASK )  31.9s 2577p+824c
+[  5/48] OK  task  1 chunk 4 (BROWSER_TASK )  23.5s 2577p+609c
+[  6/48] OK  task  2 chunk 0 (BROWSER_TASK )  32.7s 2577p+845c
+[  7/48] OK  task  2 chunk 1 (BROWSER_TASK )  29.7s 2577p+758c
+[  8/48] OK  task  2 chunk 2 (BROWSER_TASK )  27.9s 2577p+699c
+[  9/48] OK  task  2 chunk 3 (BROWSER_TASK )  30.1s 2577p+763c
+[ 10/48] OK  task  2 chunk 4 (BROWSER_TASK )  22.9s 2577p+582c
+[ 11/48] OK  task  3 chunk 0 (BROWSER_TASK )  30.3s 2577p+789c
+[ 12/48] OK  task  3 chunk 1 (BROWSER_TASK )  34.3s 2577p+885c
+[ 13/48] OK  task  3 chunk 2 (BROWSER_TASK )  33.7s 2577p+876c
+[ 14/48] OK  task  4 chunk 0 (BROWSER_TASK )  30.5s 2577p+766c
+[ 15/48] OK  task  4 chunk 1 (BROWSER_TASK )  32.6s 2577p+844c
+[ 16/48] OK  task  5 chunk 0 (BROWSER_TASK )  42.7s 2577p+1116c
+[ 17/48] OK  task  5 chunk 1 (BROWSER_TASK )  33.7s 2577p+862c
+[ 18/48] OK  task  5 chunk 2 (BROWSER_TASK )  32.5s 2577p+831c
+[ 19/48] OK  task  5 chunk 3 (BROWSER_TASK )  25.2s 2577p+647c
+[ 20/48] OK  task  6 chunk 0 (BROWSER_TASK )  34.9s 2577p+900c
+[ 21/48] OK  task  6 chunk 1 (BROWSER_TASK )  27.8s 2577p+717c
+[ 22/48] OK  task  7 chunk 0 (BROWSER_TASK )  29.9s 2577p+751c
+[ 23/48] OK  task  8 chunk 0 (BROWSER_TASK )  29.2s 2577p+746c
+[ 24/48] OK  task  8 chunk 1 (BROWSER_TASK )  30.6s 2577p+786c
+[ 25/48] OK  task  8 chunk 2 (BROWSER_TASK )  28.9s 2577p+737c
+[ 26/48] OK  task  8 chunk 3 (BROWSER_TASK )  19.4s 777p+519c
+[ 27/48] OK  task  9 chunk 0 (BROWSER_TASK )  39.0s 2577p+1014c
+[ 28/48] OK  task  9 chunk 1 (BROWSER_TASK )  30.8s 2577p+784c
+[ 29/48] OK  task  9 chunk 2 (BROWSER_TASK )  32.3s 2577p+833c
+[ 30/48] OK  task  9 chunk 3 (BROWSER_TASK )  26.6s 2577p+688c
+[ 31/48] OK  task 10 chunk 0 (BROWSER_TASK )  40.9s 2577p+1078c
+[ 32/48] OK  task 10 chunk 1 (BROWSER_TASK )  31.9s 2577p+834c
+[ 33/48] OK  task 10 chunk 2 (BROWSER_TASK )  35.0s 2577p+880c
+[ 34/48] OK  task 10 chunk 3 (BROWSER_TASK )  29.7s 2577p+731c
+[ 35/48] OK  task 10 chunk 4 (BROWSER_TASK )  36.8s 2577p+944c
+[ 36/48] OK  task 10 chunk 5 (BROWSER_TASK )  24.5s 2577p+635c
+[ 37/48] OK  task 11 chunk 0 (COMPUTER_TASK)  35.7s 2577p+921c
+[ 38/48] OK  task 11 chunk 1 (COMPUTER_TASK)  24.4s 2577p+634c
+[ 39/48] OK  task 12 chunk 0 (COMPUTER_TASK)  29.9s 2577p+775c
+[ 40/48] OK  task 13 chunk 0 (COMPUTER_TASK)  40.9s 2577p+1071c
+[ 41/48] OK  task 13 chunk 1 (COMPUTER_TASK)  32.0s 2577p+834c
+[ 42/48] OK  task 14 chunk 0 (COMPUTER_TASK)  25.3s 2577p+653c
+[ 43/48] OK  task 15 chunk 0 (COMPUTER_TASK)  31.6s 2577p+821c
+[ 44/48] OK  task 16 chunk 0 (COMPUTER_TASK)  45.0s 2577p+1188c
+[ 45/48] OK  task 17 chunk 0 (COMPUTER_TASK)  28.9s 2577p+740c
+[ 46/48] OK  task 18 chunk 0 (COMPUTER_TASK)  30.0s 2577p+775c
+[ 47/48] OK  task 19 chunk 0 (COMPUTER_TASK)  37.0s 2577p+967c
+[ 48/48] OK  task 20 chunk 0 (COMPUTER_TASK)  29.8s 2577p+765c
+
+DONE in 1528.1s — 48 ok / 0 err, 39287 completion tokens
+Saved: /workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass/gemma4-26b-a4b-full.parquet

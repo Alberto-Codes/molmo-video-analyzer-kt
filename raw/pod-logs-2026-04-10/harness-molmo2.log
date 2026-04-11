@@ -1,0 +1,55 @@
+Model:   hosted_vllm/allenai/Molmo2-8B
+Jobs:    48 chunks across 20 tasks
+Output:  /workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass/molmo2-8b-full.parquet
+
+[  1/48] OK  task  1 chunk 0 (BROWSER_TASK )  42.0s 3012p+1200c
+[  2/48] OK  task  1 chunk 1 (BROWSER_TASK )  41.8s 3012p+1200c
+[  3/48] OK  task  1 chunk 2 (BROWSER_TASK )  41.2s 3012p+1200c
+[  4/48] OK  task  1 chunk 3 (BROWSER_TASK )  23.0s 3012p+632c
+[  5/48] OK  task  1 chunk 4 (BROWSER_TASK )  17.7s 2986p+501c
+[  6/48] OK  task  2 chunk 0 (BROWSER_TASK )  41.5s 3012p+1200c
+[  7/48] OK  task  2 chunk 1 (BROWSER_TASK )  41.5s 3012p+1200c
+[  8/48] OK  task  2 chunk 2 (BROWSER_TASK )  41.5s 3012p+1200c
+[  9/48] OK  task  2 chunk 3 (BROWSER_TASK )  41.2s 3012p+1200c
+[ 10/48] OK  task  2 chunk 4 (BROWSER_TASK )  40.8s 2986p+1200c
+[ 11/48] OK  task  3 chunk 0 (BROWSER_TASK )  41.1s 3012p+1200c
+[ 12/48] OK  task  3 chunk 1 (BROWSER_TASK )  41.8s 3012p+1200c
+[ 13/48] OK  task  3 chunk 2 (BROWSER_TASK )  41.4s 3012p+1200c
+[ 14/48] OK  task  4 chunk 0 (BROWSER_TASK )  42.1s 3012p+1200c
+[ 15/48] OK  task  4 chunk 1 (BROWSER_TASK )  41.6s 3012p+1200c
+[ 16/48] OK  task  5 chunk 0 (BROWSER_TASK )  41.7s 3012p+1200c
+[ 17/48] OK  task  5 chunk 1 (BROWSER_TASK )  41.9s 3012p+1200c
+[ 18/48] OK  task  5 chunk 2 (BROWSER_TASK )  41.5s 3012p+1200c
+[ 19/48] OK  task  5 chunk 3 (BROWSER_TASK )  41.3s 3010p+1200c
+[ 20/48] OK  task  6 chunk 0 (BROWSER_TASK )  41.6s 3012p+1200c
+[ 21/48] OK  task  6 chunk 1 (BROWSER_TASK )  41.2s 2995p+1200c
+[ 22/48] OK  task  7 chunk 0 (BROWSER_TASK )  39.5s 3012p+1125c
+[ 23/48] OK  task  8 chunk 0 (BROWSER_TASK )  41.6s 3012p+1200c
+[ 24/48] OK  task  8 chunk 1 (BROWSER_TASK )  41.5s 3012p+1200c
+[ 25/48] OK  task  8 chunk 2 (BROWSER_TASK )  41.5s 3012p+1200c
+[ 26/48] OK  task  8 chunk 3 (BROWSER_TASK )   3.9s 346p+75c
+[ 27/48] OK  task  9 chunk 0 (BROWSER_TASK )  41.7s 3012p+1200c
+[ 28/48] OK  task  9 chunk 1 (BROWSER_TASK )  41.4s 3012p+1200c
+[ 29/48] OK  task  9 chunk 2 (BROWSER_TASK )  18.0s 3012p+488c
+[ 30/48] OK  task  9 chunk 3 (BROWSER_TASK )  41.3s 3007p+1200c
+[ 31/48] OK  task 10 chunk 0 (BROWSER_TASK )  14.9s 3012p+396c
+[ 32/48] OK  task 10 chunk 1 (BROWSER_TASK )  41.9s 3012p+1200c
+[ 33/48] OK  task 10 chunk 2 (BROWSER_TASK )  36.0s 3012p+1000c
+[ 34/48] OK  task 10 chunk 3 (BROWSER_TASK )  19.3s 3012p+502c
+[ 35/48] OK  task 10 chunk 4 (BROWSER_TASK )  42.5s 3012p+1200c
+[ 36/48] OK  task 10 chunk 5 (BROWSER_TASK )  41.9s 2989p+1200c
+[ 37/48] OK  task 11 chunk 0 (COMPUTER_TASK)  42.7s 3012p+1200c
+[ 38/48] OK  task 11 chunk 1 (COMPUTER_TASK)  32.2s 2992p+920c
+[ 39/48] OK  task 12 chunk 0 (COMPUTER_TASK)  42.2s 3010p+1200c
+[ 40/48] OK  task 13 chunk 0 (COMPUTER_TASK)  41.6s 3012p+1200c
+[ 41/48] OK  task 13 chunk 1 (COMPUTER_TASK)  41.5s 3009p+1200c
+[ 42/48] OK  task 14 chunk 0 (COMPUTER_TASK)  41.3s 3006p+1200c
+[ 43/48] OK  task 15 chunk 0 (COMPUTER_TASK)  41.6s 3001p+1200c
+[ 44/48] OK  task 16 chunk 0 (COMPUTER_TASK)  41.5s 3009p+1200c
+[ 45/48] OK  task 17 chunk 0 (COMPUTER_TASK)  41.6s 3010p+1200c
+[ 46/48] OK  task 18 chunk 0 (COMPUTER_TASK)  40.7s 3004p+1200c
+[ 47/48] OK  task 19 chunk 0 (COMPUTER_TASK)  41.4s 3002p+1200c
+[ 48/48] OK  task 20 chunk 0 (COMPUTER_TASK)  40.9s 3004p+1200c
+
+DONE in 1828.7s — 48 ok / 0 err, 52439 completion tokens
+Saved: /workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass/molmo2-8b-full.parquet

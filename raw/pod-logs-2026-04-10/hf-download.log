@@ -1,0 +1,10 @@
+=== Molmo2-8B ===
+Fetching 29 files:   0%|          | 0/29 [00:00<?, ?it/s]Fetching 29 files:   3%|▎         | 1/29 [00:00<00:06,  4.42it/s]Fetching 29 files:  31%|███       | 9/29 [00:00<00:00, 20.30it/s]Fetching 29 files:  31%|███       | 9/29 [00:19<00:00, 20.30it/s]Fetching 29 files:  34%|███▍      | 10/29 [02:03<05:30, 17.39s/it]Fetching 29 files:  38%|███▊      | 11/29 [02:09<04:37, 15.41s/it]Fetching 29 files: 100%|██████████| 29/29 [02:09<00:00,  4.45s/it]
+/workspace/hf/hub/models--allenai--Molmo2-8B/snapshots/e28fa28597e5ec5e0cca2201dd8ab33d48bc4a1b
+=== gemma-4-26B-A4B-it ===
+Fetching 11 files:   0%|          | 0/11 [00:00<?, ?it/s]Fetching 11 files:   9%|▉         | 1/11 [00:00<00:02,  3.96it/s]Fetching 11 files:  55%|█████▍    | 6/11 [03:14<02:50, 34.18s/it]Fetching 11 files: 100%|██████████| 11/11 [03:14<00:00, 17.72s/it]
+/workspace/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/7d4c97e54145f8ffd1a4dd1b4986a5015a517842
+=== gemma-4-31B-it ===
+Fetching 11 files:   0%|          | 0/11 [00:00<?, ?it/s]Fetching 11 files:   9%|▉         | 1/11 [00:00<00:02,  4.06it/s]Fetching 11 files:  55%|█████▍    | 6/11 [03:39<03:12, 38.53s/it]Fetching 11 files: 100%|██████████| 11/11 [03:39<00:00, 19.97s/it]
+/workspace/hf/hub/models--google--gemma-4-31B-it/snapshots/439edf5652646a0d1bd8b46bfdc1d3645761a445
+=== DONE ===
