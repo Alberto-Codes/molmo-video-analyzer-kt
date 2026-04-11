@@ -1,9 +1,10 @@
 ---
 title: "Gemma 4"
 type: entity
-tags: [gemma, gemma-4, google, vlm, video, open-weights, moe, dense, vision]
+tags: [gemma, gemma-4, google, vlm, video, open-weights, moe, dense, vision, thinking-channel]
 created: 2026-04-10
 updated: 2026-04-10
+first_pass_verdict: "26B A4B 3.671 / 31B dense 3.824 task-level overall; open frontier for computer-use video"
 sources: [gemma4-hf-cards]
 ---
 
@@ -13,6 +14,8 @@ Google's April 2026 open multimodal model family. Spans **four size tiers** from
 
 **License**: Apache 2.0 across the family.
 **Training cutoff**: January 2025.
+
+> **First-pass empirical result (2026-04-10)**: Gemma 4 is the **open-frontier tier** on computer-use video. Task-level overall scores (on 20 psai tasks, judged by Gemini 2.5 Pro): **Gemma 4-31B dense 3.824**, **Gemma 4-26B A4B MoE 3.671**. Clean gap to the closed frontier (Gemini 2.5 Pro 4.524 / Flash 4.145) but also a large gap above Molmo 2-8B (2.016). The two Gemma variants are within 0.15 points of each other — below the n=20 CI — making 26B A4B MoE the cost-effective open choice. Full results in [VLM computer-use comparison](../studies/vlm-computer-use-comparison.md#results-first-pass--2026-04-10).
 
 ## Family overview
 
@@ -41,6 +44,29 @@ Two distinct families hiding inside "Gemma 4":
 - 256K context
 - Vocabulary 262K
 - Thinking mode: outputs empty `<|think|>` tags when thinking is disabled (noisy but harmless)
+
+## Chat template has a built-in thinking channel
+
+**Verified 2026-04-10 via tokenizer inspection** (see [runbook 10a](../runbooks/10a-prerequisite-verifications.md) Results section for the full test). Both `google/gemma-4-26B-A4B-it` and `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit` tokenizers load a chat template of 12-16K characters that produces this structure when applied to a user message:
+
+```
+<bos><|turn>user
+{user message}<turn|>
+<|turn>model
+<|channel>thought<channel|>
+```
+
+**The template ends inside a `<|channel>thought<channel|>` block, not an output block.** That means when a chat-completions-style request hits the model via vLLM (or HF transformers with `apply_chat_template`), generation begins inside the thought channel. The model produces its reasoning first, then emits a channel-transition token, then generates the actual output that gets returned to the caller.
+
+**Operational implications**:
+
+1. **Gemma 4 always thinks when you use the chat template.** There's no "thinking off" toggle equivalent to Gemini 2.5 Flash's `thinking_budget=0`. The reasoning phase is baked into the chat template itself. If you want to disable it, you'd have to bypass `apply_chat_template` and build the prompt manually — which defeats the point of using an instruction-tuned model.
+2. **Thinking tokens are invisible to the OpenAI-compat API surface.** vLLM applies the chat template server-side and returns only the output-channel tokens in `choices[0].message.content`. The first-pass Gemma 4 runs on the pod showed clean markdown responses with no `<|channel` or `<|turn` markers leaking — meaning the thinking phase happened silently and the channel transition was respected. Good news for API consumers, bad news for anyone debugging why Gemma 4 is slower than its frame count suggests.
+3. **Per-token latency accounting is misleading.** When Gemma 4-26B A4B returns `completion_tokens: 818` on our first pass, that's **only the text channel** — the thinking tokens are billed separately (if at all) and don't show up in `usage`. A typical response probably has 500-1000 hidden reasoning tokens before the visible 818, meaning actual generated tokens are 1.5-2× the reported count.
+4. **This matches Gemini 2.5's reasoning pattern.** Gemini 2.5 Pro also produces reasoning that's invisible from `candidates_token_count` and only visible in aggregate via `total_token_count`. Gemma 4 follows the same "think-then-answer" pattern but via template rather than API flag.
+5. **Bypassing the chat template is a big lever for speed, at a quality cost.** If you send a raw string to `/v1/completions` (not `/v1/chat/completions`), you skip the template and Gemma 4 never enters the thought channel. This would make each response ~2× faster but give you Gemma 4-base quality, not -it quality. Not recommended for description tasks — instruction tuning is what makes Gemma 4 good at following the "describe this video in detail" request.
+
+**Relevance to the capability-ceiling study**: Gemma 4 was already at its optimal config in the first pass (chat template applied, thinking phase active). [H2 has been revised](../studies/vlm-computer-use-capability-ceiling.md#pre-registered-hypotheses) from ±0.3 to essentially zero movement expected.
 
 ## Architecture (31B dense)
 

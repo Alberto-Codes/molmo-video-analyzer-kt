@@ -33,6 +33,10 @@ Central catalog of all wiki pages. Read this first when querying.
 
 - **[molmo-video-analyzer (sibling project)](entities/molmo-video-analyzer-project.md)** — Alberto's working Molmo 2 video analysis pipeline at `../molmo-video-analyzer`. **The kt exists to ground this project.** Ingested 2026-04-10 with proven vLLM flag set, OpenAI SDK `video_url` transport pattern, and Exp 030/031/032 psai baselines.
 
+### Finetuning tools (future work)
+
+- **[Unsloth](entities/unsloth.md)** — Triton-kernel-fused LoRA/QLoRA trainer. 2× faster, 70% less VRAM than stock HF for supported models. Gemma 3/4, Qwen 2.5/3 VL, Llama 3.2 Vision, Pixtral — **no Molmo 2, no video input** (single-image/multi-image only). For our follow-up finetune study: Gemma 4 via Unsloth + keyframe-decomposed video data is the recommended path. For Molmo 2 or native video: HF transformers + peft directly instead. Research notes in [raw/unsloth-research.md](../raw/unsloth-research.md).
+
 ### Vision encoders
 
 - [SigLIP 2](entities/siglip2.md) — Google DeepMind, Feb 2025. Molmo 2's vision tower (So400m/14 at 384²). Training data has no UI/screen-capture augmentation; higher-resolution variants (512², NaFlex) exist but Molmo 2 didn't use them.
