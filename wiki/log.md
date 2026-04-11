@@ -719,3 +719,74 @@ None of these are blockers for the first study pass. Adding them would be "expan
 - Zero contradictions
 - All entity pages have structured Connections with Sources / Related entities / Concepts / Studies subsections
 - Ready for runbook writing + first study pass execution
+
+## [2026-04-10 evening] First pod execution — runbook 02/03/04 + sibling ingest
+
+**RunPod H100 pod bootstrap + runbook 02 first execution** (commit `990aee6`)
+
+Executed runbook 02 end-to-end on a fresh RunPod H100. Hit 8 distinct papercuts, all captured in that runbook's discoveries log:
+
+- `/proc/1/environ` dump needed `sed` prefix to add `export` before each line, else child processes ignored HF_HOME → 67 GB landed on the wrong disk before catching it
+- `huggingface-cli` is deprecated in `huggingface_hub` 1.x — must use `hf auth login --token` explicitly
+- `tmux` not preinstalled, apt index stale
+- `gcloud` not preinstalled
+- Heredoc paste hangs at `>` continuation prompt in SSH shells; use `echo -per-line` form
+- Multi-line `python3 -c "..."` paste picks up leading whitespace → `IndentationError`
+- ADC authentication needs `gcloud auth application-default set-quota-project` afterward
+- `rsync` also not preinstalled; kt has no git remote — use `scp` of just the `scripts/` dir
+
+Stack installed on the pod: vLLM 0.11.0 (**too old** — will upgrade later), transformers 5.5.3, pydantic 2.12, xgrammar 0.1.25, litellm 1.83, google-genai 1.72, torchcodec 0.11, uv venv on Python 3.12. HF cache pre-warmed with Molmo 2-8B + Gemma 4-26B A4B + Gemma 4-31B (139 GB total, `/workspace/hf`). Vertex AI ADC landed on the pod after interactive `gcloud auth application-default login`, quota project set to `<GCP_PROJECT_ID>`.
+
+**Runbook 03 dataset sampling first execution** (commit `d92f6dc`)
+
+Ran runbook 03 and found all the placeholder field names in Step 1/2 were wrong. Real schema captured in the rewrite and in [computeruse-data-psai entity](entities/computeruse-data-psai.md):
+
+- `category` = `BROWSER_TASK` / `COMPUTER_TASK` (not `task_type` = `browser`/`desktop`)
+- `difficulty` is **UPPERCASE** — `EASY`/`MEDIUM`/`HARD` at 80/16/4 distribution
+- No `is_duplicate` field; dedupe on `unique_data_id`
+- `video_file` (not `video_path`), `dom_snaps_file` presence (not a `dom_available` bool)
+- **`events` is the real primary ground truth** — 100% populated JSON mouse/keyboard log with monotonic timestamps; `task_name` is secondary; `reasoning_steps` is only ~22% populated and should not be the main truth source
+- `screenshots` field holds PIL images inline — `remove_columns(["screenshots"])` is mandatory before streaming, else ~5× slowdown
+- Parquet shards are sorted; `shuffle(seed=42, buffer_size=5000)` is mandatory before sampling, else the first ~500 rows are all BROWSER/EASY
+
+Category distribution is **71% BROWSER / 29% COMPUTER** on the shuffled stream, aggregated from three source benchmarks: 54% Web Bench / 34% Proprietary / 12% Web Voyager.
+
+**Biggest finding**: durations are asymmetric by category. BROWSER median 210s / max 311s (10 clips), COMPUTER median 35s / max 95s (10 clips). Browser clips 3-5× overflow Gemma 4's 60s cap. Presented a 5-option decision gate to Alberto; **chose option 5**: segment each video into `ceil(duration/60)` chunks of 60s, re-encode with `libx264 veryfast crf 23` for frame-accurate boundaries, slice `events` JSON per time window. Resulted in **20 tasks → 48 chunks** (BROWSER 10→36, COMPUTER 10→12). 5 models × 48 chunks = 240 inference calls (2.4× original 100-call budget). Task stays the statistical unit via chunk-score averaging. Downstream runbooks 06/07 need chunk-aware rewrites before first execution — flagged in the study page.
+
+Also pushed runbook 03 findings to the entity page and study page in commit `92e8836` (real schema, real distribution, chunking methodology, corrected harness sketch, 240-call budget).
+
+**Runbook 04 vLLM serving — first execution + strategy pivot**
+
+Attempted Molmo 2 serve on vLLM 0.11 with the original speculative flag set. Two cascade failures:
+
+1. First attempt: `vllm 0.11 + transformers 5.5` = `AttributeError: TokenizersBackend has no attribute all_special_tokens_extended` at tokenizer init. Hot-patched `vllm/transformers_utils/tokenizer.py:99` with a `getattr` fallback. Serve progressed further.
+2. Second attempt: serve came up but logged `TransformersForMultimodalLM has no vLLM implementation, falling back to Transformers implementation` + `All limits of multimodal modalities supported by the model are set to 0, running in text-only mode`. **Molmo 2 was up but silently serving in text-only mode.** Root cause: vLLM 0.11 has NO `Molmo2ForConditionalGeneration` in its model registry — only `MolmoForCausalLM` (Molmo 1, image-only). Fell back to generic Transformers path which only saw `image` modality, then our `image: 0` zeroed it out.
+
+Paused and asked Alberto: what does `../molmo-video-analyzer` do? **Turns out it's his own working Molmo 2 pipeline** — the kt is specifically a knowledge base **for** that project, and the sibling had the proven vLLM flag set the whole time. Ran a thorough Explore-agent ingest of the sibling (reported in `raw/sibling-molmo-video-analyzer-project.md`) and pulled out:
+
+- Container pin is `vllm/vllm-openai:latest` (README's "0.18.0" label is stale — runs current at pull time)
+- **The real working flag set**: `'{"image": 4, "video": 1}'` JSON form (image MUST be > 0), `--allowed-local-media-path`, `--trust-remote-code`, `--enforce-eager`, `--max-num-batched-tokens == --max-model-len`
+- **Video payload pattern**: `{"type": "video_url", "video_url": {"url": "file:///data/..."}}` via OpenAI SDK with a `file://` URI pointing inside the server mount — NOT base64, NOT image_url, NOT a custom type
+- **Validated empirical data on psai**: Exp 030 ran Molmo 2-8B on psai sample 5 (119s Squarespace clip) in 30.5s on an RTX 4090, generated a valid 10-step SOP. Exp 031 ran Gemma 4-E4B baseline (native transformers, 29.6s, better text reading). Exp 032 attempted TQ4 integration but hit transformers 5.x API incompatibilities (filed as known issue).
+- **Contradiction in sibling docs**: README says "30-55s sweet spot" but `molmo-video-analyzer.toml` says `max_clip_duration = 16` (32 frames @ 2 fps). The toml is the runtime truth.
+- Sibling's `pyproject.toml` has **no `litellm` and no `google-adk`** — the README's "LiteLLM wrapper + Google ADK" tech stack line is aspirational or experiment-only. Uses OpenAI Python SDK directly.
+
+**Fix applied**: upgraded vllm 0.11 → 0.19 via `uv pip install --upgrade vllm`. That also auto-downgraded transformers 5.5.3 → 4.57.6 (vllm's default pin) which would break Gemma 4 — Alberto flagged this as "it's a bad vllm thing I asked them to fix twice". Force-reinstalled `transformers>=5.5`; vllm 0.19 tolerates the upgrade and both `Molmo2ForConditionalGeneration` and `Gemma4ForConditionalGeneration` appear in the registry. vllm 0.19 also **no longer calls** `all_special_tokens_extended` so the earlier hot-patch is obsolete.
+
+**Second serve attempt with the sibling's flag set succeeded.** Molmo 2-8B: `Resolved architecture: Molmo2ForConditionalGeneration`, 8 shards loaded in ~90s, GPU climbed 0 → 17 GB (weights) → 70.9 GB (with KV cache), `Application startup complete`. `/v1/models` returned the model. Text-only structured output sanity check returned `{"greeting": "Hello", "year": 2020}` — xgrammar working end-to-end. Molmo 2 portion of runbook 04 is green; Gemma 4 portion untested.
+
+**Wiki updates** (pending commit):
+
+- New entity page `wiki/entities/molmo-video-analyzer-project.md` — sibling-project reference with full flag analysis, video payload pattern, Exp 030/031/032 findings, contradiction notes, infrastructure gotchas
+- New raw file `raw/sibling-molmo-video-analyzer-project.md` — exhaustive extraction with file:line citations
+- Updated `wiki/concepts/hf-vs-vllm-for-video.md` — four discoveries-logged corrections:
+  1. "Molmo 2 video is vLLM-only" claim rewritten (Molmo 2 HF path works via custom code)
+  2. vLLM flag set corrected to sibling's proven form (no `num_frames` hints, no `frame_recovery`, `image: 4` not 0)
+  3. "LiteLLM + Google ADK" claim retracted (neither is in sibling's pyproject.toml)
+  4. Pragmatic-choice section flipped to vLLM-primary (mirrors sibling) from HF-primary
+- Updated `wiki/runbooks/04-vllm-serving.md` — 9 discoveries logged, Steps 2/4/5 rewritten with corrected flag sets, ports shifted 8001/8002 → 8010/8020 (8001 is RunPod nginx), added `PYTHONUNBUFFERED=1` + `--enforce-eager` + `--allowed-local-media-path /workspace` + vllm version requirement ≥ 0.19 + post-install transformers force-upgrade step
+- Updated `wiki/index.md` — new "Sibling projects" subsection under Tools with the molmo-video-analyzer entity link
+
+**Open question flagged for runbook 05**: the sibling uses OpenAI SDK directly. Our harness plans to use LiteLLM. Whether LiteLLM correctly passes the `video_url` content type through to the `hosted_vllm/` provider is **unverified** and must be smoke-tested before runbook 06's main harness runs.
+
+**Next up** (after committing this batch): resume runbook 05 — the 2×2×3 smoke test for format tax × schema ordering, which is also the gate that tests video + structured output end-to-end on real psai chunks.

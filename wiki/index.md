@@ -28,6 +28,10 @@ Central catalog of all wiki pages. Read this first when querying.
 - [LiteLLM](entities/litellm.md) — unified transport across Vertex Gemini + vLLM open models. One `completion()` call, two provider prefixes.
 - [Google ADK](entities/google-adk.md) — agent framework. LiteLlm wrapper is useful; eval framework is agent-trajectory-centric and skipped for this study.
 
+### Sibling projects
+
+- **[molmo-video-analyzer (sibling project)](entities/molmo-video-analyzer-project.md)** — Alberto's working Molmo 2 video analysis pipeline at `../molmo-video-analyzer`. **The kt exists to ground this project.** Ingested 2026-04-10 with proven vLLM flag set, OpenAI SDK `video_url` transport pattern, and Exp 030/031/032 psai baselines.
+
 ### Vision encoders
 
 - [SigLIP 2](entities/siglip2.md) — Google DeepMind, Feb 2025. Molmo 2's vision tower (So400m/14 at 384²). Training data has no UI/screen-capture augmentation; higher-resolution variants (512², NaFlex) exist but Molmo 2 didn't use them.
