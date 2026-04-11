@@ -1,23 +1,37 @@
 ---
-title: "Full harness execution: 20 clips × 5 models"
+title: "Full harness execution: 20 tasks / 48 chunks × 5 models"
 type: runbook
 tags: [runbook, harness, full-run, vlm-comparison]
 created: 2026-04-10
 updated: 2026-04-10
+execution_log: [2026-04-10 first-pass-complete]
 ---
+
+> **✅ FIRST PASS EXECUTED 2026-04-10 evening.** 240/240 successful inference calls across 5 models, zero errors. Actual execution differed from the pre-written script in this runbook — the real scripts live at `scripts/run_harness.py` (LiteLLM → `hosted_vllm/` for the 3 open models) and `scripts/run_gemini_harness.py` (google-genai direct for the 2 Gemini targets, bypassing LiteLLM which silently drops video for Vertex AI). Key differences from the original design:
+>
+> - **Chunk iteration**, not flat clip iteration. Loop is `for task in manifest["tasks"]: for chunk in task["chunks"]:` — 48 chunks from 20 tasks, not 20 flat clips. The task stays the statistical unit via post-hoc mean aggregation.
+> - **Free-form output** (no `response_format`), per runbook 05's descope discoveries. Molmo 2's structured output on video was format-taxed into nonsense ("Open Interpreter" misidentification) in the spot-check.
+> - **Two scripts, not one**. `run_harness.py` handles vLLM targets via LiteLLM; `run_gemini_harness.py` handles Gemini targets via google-genai direct (LiteLLM's Vertex AI adapter silently drops `video_url` content — `prompt_tokens: 17` with no video processed).
+> - **Gemini 2.5 Flash thinking disabled** (`thinking_budget=0`), else reasoning tokens eat the 2500-token budget and truncate text output to ~45 tokens.
+> - **Gemini 2.5 Pro requires dynamic thinking** (`thinking_budget=-1`), else `INVALID_ARGUMENT`. Substituted in for Gemini 3.x which was 404 on `<GCP_PROJECT_ID>` in all regions tested.
+> - **RunPod-only**, not the hybrid laptop+pod design. Whole run from a single H100 session. ~$13 total pod+API cost vs the original $11-17 estimate.
+> - **Port assignments**: Molmo 2 on 8000, Gemma 4-26B A4B on 8010, Gemma 4-31B on 8020. Port 8001 is reserved by RunPod nginx.
+> - **Results**: 240 rows in `raw/model-outputs/first-pass/{molmo2-8b, gemma4-26b-a4b, gemma4-31b, gemini-2.5-flash, gemini-2.5-pro}-full.parquet`. Full summary + findings in the [study page Results section](../studies/vlm-computer-use-comparison.md#results-first-pass--2026-04-10).
+>
+> The script sketch below is retained as the pre-execution design for reference. For the actual production loop, read `scripts/run_harness.py` and `scripts/run_gemini_harness.py` directly.
 
 # Full harness execution
 
-**Purpose**: run the full VLM comparison study on all 20 clips against all 5 model variants. This is the data-collection step.
+**Purpose**: run the full VLM comparison study on all 20 tasks (expanded to 48 60-second chunks) against all 5 model variants. This is the data-collection step.
 
-**Runs on**: laptop for Molmo 2-8B + Gemma 4-26B A4B, **RunPod for Gemma 4-31B**, Vertex AI API for Gemini. Or everything on RunPod — your call.
+**Runs on**: RunPod H100 for all 3 open models sequentially. Gemini API runs concurrently from any process with Vertex AI ADC — no GPU.
 
-**Time**: ~1-2 hours wall clock (20 clips × 5 models × one call each + retries).
+**Time (first-pass actual)**: ~30 min per open model (Molmo 2 30.5 min, Gemma 26B 25.5 min, Gemma 31B 22.2 min), ~8.5 min Gemini Flash, ~20.8 min Gemini Pro. Total wall time ~1.8 hours including model swaps.
 
-**Cost**: ~$5-10 depending on execution strategy.
+**Cost (first-pass actual)**: ~$13 (H100 ~3 hrs @ $3/hr + Vertex AI Gemini ~$2).
 
 **Prerequisites**:
-- Runbook 05 (smoke test) passed with go decision
+- Runbook 05 (smoke test) — **descoped** for the first pass, replaced by a 3-call spot check
 - Chosen output format locked in (structured reasoning-first by default, or fallback path)
 - vLLM servers running for whichever models are being run in this pass
 

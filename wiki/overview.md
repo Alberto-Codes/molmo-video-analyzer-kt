@@ -17,27 +17,41 @@ Molmo 2 and Gemma 4 are the two strongest open options with native video input. 
 
 ## Status
 
-**2026-04-10** — Project bootstrapped. Primitives being ingested before any run.
+**2026-04-10 evening — First pass complete.** 20 psai tasks → 48 60-second chunks → 240 inference calls → 240 judge scores. Zero inference errors, 239/240 fully-scored judgments. → **[Full results and findings in the study page](studies/vlm-computer-use-comparison.md#results-first-pass--2026-04-10)**
 
-- [ ] Molmo 2 model card ingest
-- [ ] Gemma 4 (focus: 26B MoE with vision) model card ingest
-- [ ] Gemini video API surface (Vertex AI vs AI Studio paths)
-- [ ] HF transformers video processing primitives
-- [ ] vLLM video / multimodal serving primitives
-- [ ] Computer-use dataset landscape (6 candidates)
-- [ ] Image-vs-video tokenization concept
-- [ ] Evaluation methodology (LLM-as-judge, structured metrics)
-- [ ] Study methodology page (research question, protocol, scoring)
-- [ ] Pod / env setup runbook (direnv pattern + GCP ADC)
-- [ ] First run on N=5-10 clips
+**Headline result**: Gemini 2.5 Pro 4.52 > Gemini 2.5 Flash 4.15 > Gemma 4-31B 3.82 > Gemma 4-26B A4B 3.67 > **Molmo 2-8B 2.02** (task-level overall out of 5). Molmo 2 fails catastrophically on computer-use video — 2.5 rubric points below the frontier — empirically disconfirming the paper's "beat Gemini 3 Pro on video tracking" claim for UI content, exactly as caveat 2 predicted.
 
-## Open questions (prioritized)
+Completed:
+- [x] Molmo 2 model card ingest
+- [x] Gemma 4 all-variants model card ingest
+- [x] Gemini video API surface (Vertex AI path chosen)
+- [x] HF transformers vs vLLM for video concept
+- [x] vLLM video / multimodal serving primitives (ground-truthed against sibling `../molmo-video-analyzer`)
+- [x] Computer-use dataset landscape (6 candidates → psai chosen)
+- [x] Video tokenization concept
+- [x] LLM-as-judge + evaluation benchmarks concepts (ARGUS + VideoGUI + GUI-World lit review)
+- [x] Study methodology page
+- [x] Runbooks 01-07 scaffolded; 02/03/04 linted through first execution with discoveries logged; 05 descoped; 06/07 pending post-execution lint (planned)
+- [x] First pass: **240 calls, 5 models, n=20 tasks, 48 chunks**, zero errors
 
-1. **Which dataset?** Candidates: OSWorld (369 tasks, verified), UI-Vision (83 apps, rich annotations), computeruse-data-psai (3,167 tasks, 17 GB — too big for EOD), OpenCUA / AgentNet, ScreenAgent, Screen Content Video (100 short clips). Decision pending dataset landscape review.
-2. **Which model variants?** Molmo 2-8B (strongest; confirmed working on RTX 4090 in `../molmo-video-analyzer`) vs Molmo 2-4B. Gemma 4 E4B vs E2B vs 26B MoE (the 26B A4B variant has the most evidence so far). Gemini 2.5 Flash vs 2.5 Pro vs 3.0 Pro.
-3. **Evaluation axis.** Open-ended description (LLM-as-judge) vs structured extraction (compare against dataset ground truth) vs both?
-4. **Gemini access path.** AI Studio API key (simpler) vs Vertex AI ADC (production). User has GCP account; probably Vertex AI.
-5. **Serving infra.** Reuse `../molmo-video-analyzer` pipeline (structured output, slower setup) vs bypass entirely and run single-prompt inference directly (simpler, less comparable). Study will likely use direct inference for the first pass and pipeline for the follow-up.
+Pending:
+- [ ] **Secondary judge on Gemini target rows** — quantify Gemini 2.5 Pro self-preference on the 96 Gemini target chunks via GPT-4o or Claude. Until this runs, Tier-1 results are provisional.
+- [ ] **Molmo 2 at 2 FPS re-test** — the paper's tracking claim was measured at 2 FPS; first pass ran at ~1 FPS default. If 2 FPS recovers >0.5 points the tier-3 gap shrinks.
+- [ ] Expand to AgentNet (OpenCUA) for a second-pass run with pyautogui ground truth
+
+## Open questions — most resolved by first pass
+
+1. ~~**Which dataset?**~~ → psai (MIT-licensed, per-file fetchable, 71/29 browser/computer split, 10-chunk median on browser tasks).
+2. ~~**Which model variants?**~~ → Molmo 2-8B (tested), Gemma 4-26B A4B + 31B dense, Gemini 2.5 Flash + 2.5 Pro. Gemini 3.x unreachable on `<GCP_PROJECT_ID>`. Gemma 4 E-series skipped to control vision-encoder confound.
+3. ~~**Evaluation axis.**~~ → Free-form description scored by LLM-as-judge on a 5-axis rubric. Structured output descoped after a manual Molmo 2 test showed format tax (misidentified OBS+Word as "Open Interpreter" under xgrammar).
+4. ~~**Gemini access path.**~~ → Vertex AI ADC via `google-genai` SDK direct. **LiteLLM's Vertex AI adapter silently drops video content** — do not use LiteLLM for Gemini video targets. LiteLLM works fine for `hosted_vllm/` open-model targets.
+5. ~~**Serving infra.**~~ → vLLM 0.19 OpenAI-compat server with the sibling project's proven flag set. vLLM 0.11 does not have Molmo 2 in its registry and silently falls back to text-only mode.
+
+**New open questions from the first pass**:
+
+6. **Is the Gemini Pro / Gemma 31B / Gemma 26B A4B MoE gap (3.82 → 3.67 → 4.15) stable under a secondary judge?** If the n=20 per-axis CI of ~0.3 holds, the Gemma 31B vs A4B MoE ranking (0.15 gap) is not statistically significant.
+7. **Where does Molmo 2 reach if sampled at 2 FPS as the paper intended?** Same question for `media_resolution=HIGH` on Gemini 3.x if we ever get access.
+8. **Does the format-tax effect we saw on Molmo 2 exist on Gemini / Gemma too?** Not measured — descoped. Structured output quality concept page flagged this as the first public VLM format-tax data that could be published as a contribution; still pending.
 
 ## Related projects (sibling kts)
 

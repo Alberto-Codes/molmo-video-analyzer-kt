@@ -4,7 +4,10 @@ type: runbook
 tags: [runbook, execution-order, overview]
 created: 2026-04-10
 updated: 2026-04-10
+execution_log: [2026-04-10 runpod-only-path]
 ---
+
+> **First pass executed 2026-04-10 evening via the RunPod-only path.** Runbooks 01 (direnv setup on laptop), 02 (pod bootstrap), 03 (dataset sampling), 04 (vLLM serving), 06 (main harness), 07 (judge — primary only) all ran. **Runbook 05 (smoke test) was descoped** in favor of a 3-call manual spot check. Runbook 02a (laptop-dev alternative) was not used. Actual total cost: ~$13 — matched the lowest laptop-first estimate below.
 
 # Runbook execution order
 

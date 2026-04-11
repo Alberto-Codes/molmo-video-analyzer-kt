@@ -4,12 +4,17 @@ type: entity
 tags: [molmo2, ai2, vlm, video, open-weights, pointing, tracking, siglip2, qwen3, arxiv-2601.10611]
 created: 2026-04-10
 updated: 2026-04-10
+first_pass_verdict: "fails catastrophically on computer-use video — 2.02 / 5 overall vs Gemini 2.5 Pro 4.52"
 sources: [molmo2-hf-card, molmo2-blog, molmo2-paper]
 ---
 
 # Molmo 2
 
-Ai2's open vision-language model family, released 2026. Native video input, explicit pointing/tracking grounding, and the claim — from the official blog — that the 8B variant **"beats proprietary systems like Gemini 3 Pro by a wide margin on video tracking"**. If that claim holds, Molmo 2 is the default open choice for computer-use video work.
+Ai2's open vision-language model family, released 2026. Native video input, explicit pointing/tracking grounding, and the claim — from the official blog — that the 8B variant **"beats Gemini 3 Pro on natural-scene video tracking by a wide margin"**.
+
+> **⚠️ First-pass empirical result (2026-04-10)**: that claim **does not transfer to computer-use video.** On 48 chunks of `computeruse-data-psai` screen recordings, Molmo 2-8B scored **2.02 / 5 task-level overall**, vs 4.52 for Gemini 2.5 Pro — a 2.5-point gap (half the full rubric range). Per-axis: text reading 1.87, action accuracy 1.18, task understanding 1.66, hallucination absence 1.21. Only application recognition (3.98) was in the pack. Sample failure: on an Apple iPhone release-date task, Molmo 2 fabricated "iPhone 16e" and "iPhone 16 Pro Max" with specific 2025 dates that weren't in the video. Full results in the [study Results section](../studies/vlm-computer-use-comparison.md#results-first-pass--2026-04-10). The disconfirmation is exactly what caveat 2 of the methodology predicted: the paper's tracking evaluation was on natural-scene YouTube/stock-footage video with **zero UI or screen-capture content** in training (see the critical caveat later on this page). Domain transfer fails.
+>
+> **Caveats on the first pass**: Molmo 2 was sampled at ~1 FPS (vLLM default), not its native 2 FPS. Pre-registered follow-up: re-run at 2 FPS to quantify the delta. Also, the judge was Gemini 2.5 Pro; a secondary judge (GPT-4o or Claude) has not yet validated the scores, though Gemini self-preference would not affect the Molmo 2 ranking (Gemini has no reason to favor Ai2).
 
 **License**: Apache 2.0 across the family (Ai2 Responsible Use Guidelines).
 **Home**: [allenai.org/blog/molmo2](https://allenai.org/blog/molmo2), [playground](https://playground.allenai.org/?model=molmo2-8b).

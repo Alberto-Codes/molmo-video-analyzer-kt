@@ -4,12 +4,22 @@ type: concept
 tags: [llm-as-judge, evaluation, bias, calibration, gemini, methodology]
 created: 2026-04-10
 updated: 2026-04-10
+first_pass_used: 2026-04-10
 sources: [llm-as-judge-research]
 ---
 
 # LLM-as-judge methodology
 
 **How to use an LLM to score VLM outputs defensibly.** This concept page grounds the [VLM computer-use study](../studies/vlm-computer-use-comparison.md)'s evaluation design in the published literature, identifies the biggest defensibility risks, and specifies the protocol the study should follow.
+
+> **First-pass operational findings (2026-04-10)** — things the first judge run taught us that aren't in the literature:
+>
+> 1. **Gemini 2.5 Pro rejects `thinking_budget=0`.** Returns `400 INVALID_ARGUMENT: "The model does not support setting thinking_budget to 0."`. **Use `thinking_budget=-1` (dynamic thinking).** This is mandatory for Pro variants and the script must set it explicitly.
+> 2. **`max_output_tokens=2500` is not enough** for a structured-JSON judge rubric with 5 axes + rationales + dynamic thinking. Thinking tokens eat the budget before the rationale completes, producing `JSONDecodeError: Unterminated string` on ~50% of responses. **Bump to 5000** and the truncation vanishes.
+> 3. **Rate limits matter.** Vertex AI Gemini 2.5 Pro rate-limited us around 8 concurrent workers × sustained throughput. Add **exponential backoff on 429 `RESOURCE_EXHAUSTED`**, base 8s × 2^attempt, 4 attempts. Without retries ~10% of calls fail intermittently.
+> 4. **Resume mode is essential.** Any first-pass judge run will have partial / failed rows due to the above. Design the script to load an existing judge parquet, skip rows with `n_samples == N_SAMPLES`, and merge newly-scored rows back into the same file. `scripts/run_judge.py --resume-from` is the reference implementation.
+> 5. **The 5-axis rubric is simpler than the literature recommended.** The original study plan used ARGUS + VideoGUI hierarchical + GUI-World similarity; the first pass simplified to `application_recognition / text_reading / action_accuracy / task_understanding / hallucination_absence + overall + key_failure`. This was a pragmatic descope for pod-cost reasons. Known weaknesses: **`application_recognition` is saturated** (3.98-4.96 across all 5 models, doesn't discriminate), and `action_accuracy` conflates action type + order + timing into one holistic call (should split in a V2).
+> 6. **Pro's own thinking tokens are hidden from `candidates_token_count`.** On Pro variants, the reported completion_tokens is ONLY the text output — the thinking tokens count separately and are invisible from the usage metadata. Budget accordingly; don't expect `completion_tokens` to predict how much output you'll get.
 
 ## Why LLM-as-judge at all
 

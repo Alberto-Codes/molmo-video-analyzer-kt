@@ -1,11 +1,23 @@
 ---
 title: "Smoke test: 2×2×3 matrix, go/no-go decision"
 type: runbook
-tags: [runbook, smoke-test, structured-output, schema-ordering, format-tax]
+tags: [runbook, smoke-test, structured-output, schema-ordering, format-tax, descoped]
 created: 2026-04-10
 updated: 2026-04-10
+execution_log: [2026-04-10 descoped]
 sources: [structured-output-quality-literature]
 ---
+
+> **⚠️ DESCOPED 2026-04-10.** This runbook was not executed as designed. The 2×2×3 matrix was replaced with a 3-call manual spot check:
+> 1. Free-form prompt sent to Molmo 2-8B via vLLM 0.19 → rich detailed description (correctly named OBS Studio + MS Word, quoted "The Future of Technology", "Calibri", "Key Focus Areas").
+> 2. Same prompt + schema via xgrammar `response_format` → much shorter output, **misidentified the app as "Open Interpreter"** (not in the video) and produced invalid timestamps (`">23"` instead of `"00:23"`). Format tax observed directly.
+> 3. LiteLLM `video_url` passthrough to `hosted_vllm/` → clean pass-through, 3.41s, correct content.
+>
+> **Decision**: skip the full matrix, run the main harness free-form to match the sibling `molmo-video-analyzer` project's production choice. Format-tax studies on VLMs remain an open research opportunity — the first-pass main harness at least produces the first public data point confirming the effect exists on Molmo 2.
+>
+> **Also discovered on this test**: LiteLLM's `vertex_ai/gemini-*` adapter silently drops `video_url` content — `prompt_tokens: 17` with no video processed. Gemini targets must use `google-genai` direct, not LiteLLM. Documented in the main [study page](../studies/vlm-computer-use-comparison.md#configuration-delta-from-the-methodology) and in [litellm entity](../entities/litellm.md).
+>
+> The rest of this runbook is retained as a reference design for future format-tax work but should not be executed as-is.
 
 # Smoke test — 2×2×3 matrix
 

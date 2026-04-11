@@ -4,6 +4,7 @@ type: entity
 tags: [gemini, google, vlm, video, closed, api, vertex-ai, ai-studio]
 created: 2026-04-10
 updated: 2026-04-10
+first_pass_verdict: "2.5 Pro 4.52 > 2.5 Flash 4.15 — frontier on computer-use video; 3.x not accessible on <GCP_PROJECT_ID>"
 sources: [gemini-video-api-docs]
 ---
 
@@ -29,6 +30,10 @@ Per the Vertex AI docs:
 Gemini 3 tier (3.1 Pro, 3 Flash, 3.1 Flash-Lite) are all in **preview**. Preview APIs can change behavior without notice — a risk if a study takes weeks to run.
 
 Gemini 2.5 tier (Pro, Flash, Flash-Lite) are **GA** and stable.
+
+> **⚠️ Operational finding (2026-04-10)**: **Gemini 3.x preview variants are not accessible on every GCP project.** On the `<GCP_PROJECT_ID>` project with both `us-central1` and `global` locations, every Gemini 3.x model ID returned 404 `NOT_FOUND` — tried `gemini-3-pro-preview`, `gemini-3-pro`, `gemini-3-0-pro`, `gemini-3-1-pro-preview`, `gemini-3.1-pro`, `gemini-3.1-pro-preview`. Access to Gemini 3 previews likely requires an allowlist or a preview enrollment the project doesn't have. **The first pass substituted Gemini 2.5 Pro** as the frontier data point — the study page had originally marked 2.5 Pro as "skip for first pass" but it became the only Pro option available.
+
+> **⚠️ Gemini 2.5 Pro API quirk**: `thinking_budget=0` is **rejected** with `400 INVALID_ARGUMENT: "The model does not support setting thinking_budget to 0."` Pro variants require thinking to be enabled. Use `thinking_budget=-1` (dynamic) to let the model choose. Gemini 2.5 Flash supports `thinking_budget=0` (and needs it — with thinking enabled, reasoning tokens eat the `max_output_tokens` budget and text output truncates around ~45 tokens on non-trivial prompts).
 
 ## ⚠️ Gemini 3 Pro vs Gemini 3.1 Pro — naming RESOLVED
 

@@ -31,13 +31,24 @@ sources: [gemini-video-api-docs]
 
 ```bash
 gcloud auth application-default login
+gcloud auth application-default set-quota-project YOUR_PROJECT_ID
 ```
 
-This opens a browser, you sign in, and a service account key is written to:
+The first command opens a browser, you sign in, and a service account key is written to:
 
 ```
 ~/.config/gcloud/application_default_credentials.json
 ```
+
+The **set-quota-project step is mandatory** (2026-04-10 discovery). Without it, every Vertex AI call through `google-genai` logs a warning:
+
+```
+UserWarning: Your application has authenticated using end user credentials from Google
+Cloud SDK without a quota project. You might receive a "quota exceeded" or "API not
+enabled" error.
+```
+
+The call still works, but it falls back to a shared quota pool and can 429 unpredictably. Setting an explicit quota project uses the named project's Vertex AI quota and kills the warning.
 
 Verify the file exists:
 

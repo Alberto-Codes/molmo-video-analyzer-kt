@@ -4,12 +4,24 @@ type: concept
 tags: [structured-output, json-schema, vertex-ai, vllm, litellm, multimodal, guided-decoding]
 created: 2026-04-10
 updated: 2026-04-10
+first_pass_tested: 2026-04-10 (descoped)
 sources: [structured-output-mechanisms]
 ---
 
 # Structured output for VLM video inference
 
 **How to force Molmo 2, Gemma 4, and Gemini to emit the same JSON schema for the same video input.** Grounds the [VLM computer-use study](../studies/vlm-computer-use-comparison.md)'s evaluation-via-structured-output strategy in the actual API surfaces of each serving path.
+
+> **First-pass empirical finding (2026-04-10)**: structured output on Molmo 2-8B via xgrammar **works mechanically but produces materially worse output quality than free-form.** A direct spot check on one psai chunk (task 1 chunk 0, a 60-second OBS + Microsoft Word editing workflow) showed:
+>
+> - **Free-form**: Molmo 2 correctly named OBS Studio + Microsoft Word, quoted "The Future of Technology", "Calibri", "Key Focus Areas". Detailed, grounded description.
+> - **Structured (xgrammar + VideoAnalysis schema)**: Molmo 2 **misidentified the app as "Open Interpreter"** (not in the video at all), produced only 2 steps instead of enumerating the workflow, and used an invalid timestamp format (`">23"`, `">0"`, `">1"` instead of `MM:SS` as the schema specified).
+>
+> **Implication**: format tax on Molmo 2 is severe enough that structured output may drop the model from "usable" to "unusable" on non-trivial video prompts. The [structured output quality concept](structured-output-quality.md) predicted 5-15pp degradation on reasoning axes for open VLMs from the text-LLM literature; we observed something much larger on video.
+>
+> **The first pass descoped the 2×2×3 smoke test and ran the main harness free-form** for all 5 models, mirroring the sibling `molmo-video-analyzer` project's production choice (prompt-level schema injection, not xgrammar enforcement). **Follow-up research opportunity**: run a proper controlled A/B on all 5 models × a subset of chunks to produce the first published free-form vs structured delta on VLM video. Neither the text-LLM literature nor the VLM image literature has this data point; a targeted study could publish.
+>
+> Also discovered during the spot check: **LiteLLM's `vertex_ai/` provider silently drops video content** — sending `video_url` (even as base64) to a Gemini target returns a completion with `prompt_tokens: 17` and no video processed. Documented on the [LiteLLM entity page](../entities/litellm.md). Gemini target runs must use `google-genai` direct.
 
 ## TL;DR
 

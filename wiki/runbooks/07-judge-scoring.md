@@ -4,16 +4,44 @@ type: runbook
 tags: [runbook, judge, llm-as-judge, reliability, scoring]
 created: 2026-04-10
 updated: 2026-04-10
+execution_log: [2026-04-10 primary-complete]
 sources: [llm-as-judge-research]
 ---
 
+> **✅ PRIMARY JUDGE EXECUTED 2026-04-10 evening**. 239/240 rows fully scored (3 samples each). Actual script at `scripts/run_judge.py`. Key differences from the pre-written design below:
+>
+> 1. **Chunk-aware iteration**, not flat 100-row. Loads all 5 model parquets from `raw/model-outputs/first-pass/*-full.parquet`, concatenates to 240 rows, slices `events` per chunk time window using `events_t0 + start_sec/end_sec`, filters events to significant types only (drops mouse-move spam, keeps click/scroll/key/window_focus).
+> 2. **`thinking_budget=-1` is mandatory for Gemini 2.5 Pro.** `thinking_budget=0` is rejected with `INVALID_ARGUMENT: The model does not support setting thinking_budget to 0`. Dynamic thinking is the only working configuration for Pro variants.
+> 3. **`max_output_tokens=5000`, not 2500.** Initial run at 2500 hit JSON truncation on 125/240 rows — reasoning tokens ate the budget before the structured rationale finished, producing `JSONDecodeError: Unterminated string`. 5000 is safe for the 5-axis rubric with rationales.
+> 4. **Exponential backoff on 429** `RESOURCE_EXHAUSTED`. Vertex AI Gemini 2.5 Pro rate-limits around 60 RPM at our workers=8 setting. Base delay 8s, 2× backoff, 4 attempts. Without retries, ~10% of calls failed on the first pass.
+> 5. **`--resume-from` mode.** The script loads an existing judge parquet and only re-judges rows with `n_samples < 3`, merging newly-scored rows back into the same file. Essential for iterating on token budget / rate limit fixes without re-running the clean rows.
+> 6. **Concurrency via `ThreadPoolExecutor`** with 6-8 workers. 240 rows × 3 samples at 8 workers = ~27 min wall time (vs ~2 hours sequential).
+> 7. **5 axes, not the ARGUS + VideoGUI + GUI-World tree.** Simplified rubric: `application_recognition`, `text_reading`, `action_accuracy`, `task_understanding`, `hallucination_absence`, plus `overall` and `key_failure`. The original tree was too complex to implement under pod-cost pressure; rubric V2 should at least split `action_accuracy` into sub-axes and drop the saturated `application_recognition`.
+> 8. **Response schema is raw JSON Schema dict**, not Pydantic. Gemini's `response_schema` only supports a constrained subset and Pydantic models don't serialize cleanly. The schema is inlined in `scripts/run_judge.py`.
+>
+> **Primary judge results** (task-level overall, mean of 3 samples, n=20 tasks):
+>
+> | Rank | Model | Overall |
+> |---|---|---:|
+> | 1 | Gemini 2.5 Pro | **4.524** |
+> | 2 | Gemini 2.5 Flash | 4.145 |
+> | 3 | Gemma 4-31B dense | 3.824 |
+> | 4 | Gemma 4-26B A4B MoE | 3.671 |
+> | 5 | **Molmo 2-8B** | **2.016** |
+>
+> Full findings in the [study page Results section](../studies/vlm-computer-use-comparison.md#results-first-pass--2026-04-10).
+>
+> **⚠️ Secondary judge NOT YET RUN.** Gemini 2.5 Pro is judging Gemini 2.5 Pro AND Gemini 2.5 Flash targets (96 of 240 rows). Self-preference bias is unquantified. Tier-1 (closed frontier) rankings are provisional until a GPT-4o or Claude secondary judge runs on the 96 Gemini-target chunks. Tier-2 (Gemma) and Tier-3 (Molmo 2) rankings are unlikely to be affected.
+>
+> The rest of this runbook is retained for reference but should be read alongside `scripts/run_judge.py`.
+
 # Judge scoring
 
-**Purpose**: score the 100 inference outputs from runbook 06 using Gemini 2.5 Pro as the primary judge, plus a secondary judge (GPT-4o or Claude 4) on a 20% subset for self-preference bias detection. Produces the final comparison table.
+**Purpose**: score the 240 inference outputs from runbook 06 (48 chunks × 5 models) using Gemini 2.5 Pro as the primary judge, plus a secondary judge (GPT-4o or Claude 4) on a 20% subset for self-preference bias detection. Produces the final comparison table.
 
-**Runs on**: anywhere with Vertex AI access (laptop preferred — no pod cost, just API calls). ~$2-3 in Gemini API + ~$1 in secondary judge.
+**Runs on**: laptop with Vertex AI ADC (`~/.config/gcloud/application_default_credentials.json`) + `google-genai` + `pandas` + `pyarrow` in a venv. ~$2-3 in Gemini API + ~$1 in secondary judge.
 
-**Time**: ~30-45 min (100 primary calls + 20 secondary calls + aggregation).
+**Time (first-pass actual)**: 27 min initial pass (8 workers) + 24 min resume pass for the partial rows = ~51 min total. Secondary judge not yet run.
 
 **Methodology**: follows the [LLM-as-judge concept page](../concepts/llm-as-judge.md). Key choices:
 - **Temperature 0.7** (not 0) — sampling beats greedy per arXiv:2506.13639

@@ -4,6 +4,7 @@ type: concept
 tags: [structured-output, json-schema, format-tax, reasoning-field-ordering, quality-literature]
 created: 2026-04-10
 updated: 2026-04-10
+first_pass_spot_check: 2026-04-10
 sources: [structured-output-quality-literature]
 ---
 
@@ -11,13 +12,22 @@ sources: [structured-output-quality-literature]
 
 **The empirical question the [VLM comparison study](../studies/vlm-computer-use-comparison.md) has to answer.** Gemini's docs warn *"Using structured output on tuned Gemini models can result in decreased model quality"* without quantifying the magnitude. This page summarizes what published text-LLM literature says and what we should expect (and measure) for video-VLMs.
 
+> **First-pass spot check (2026-04-10, n=1 chunk)**: structured output on Molmo 2-8B appears to produce **a much larger format-tax delta than the text-LLM literature predicted for open models.** Same video chunk (task 1 chunk 0, 60-second OBS + MS Word editing), same model, same prompt stem:
+>
+> - **Free-form**: correctly identified OBS Studio + MS Word, quoted visible text accurately ("The Future of Technology", "Calibri", "Key Focus Areas"), described the editing workflow coherently.
+> - **Structured (xgrammar-enforced VideoAnalysis schema)**: **misidentified the app as "Open Interpreter"** (not in the video), produced only 2 nonsense steps, used an invalid timestamp format (`">23"` instead of `"00:23"`).
+>
+> The text-LLM literature predicted 5-15pp degradation on reasoning axes for open-weight models. What we saw on Molmo 2 video was **closer to a complete content collapse** — not a degradation, an inversion. If this replicates on a larger n, it would be a substantial new data point: format tax on video-VLMs may be categorically worse than on text-LLMs.
+>
+> This is an n=1 spot check. The proper study (cross-model × cross-chunk × cross-ordering) remains an **open research opportunity** — skip runbook 05's 2×2×3 matrix was descoped for cost, not because the question was answered. Anyone with pod time and 2-3 hours can publish the first public free-form vs structured delta on VLM video by running the descoped matrix.
+
 ## TL;DR
 
 - **Text LLMs**: well-studied, actively contested. Headline drops are replication-fragile — Tam et al 2024 reported Claude-3-Haiku GSM8K −63pp under JSON, but dottxt's 2024 rebuttal showed matched-prompt + schema-aware runs **match or exceed free-form** on the same benchmarks.
 - **Frontier closed models** (Claude 4.5 Haiku, GPT-5.4-nano, Grok-4.1, likely Gemini 2.5 Pro): near-zero or positive quality delta per the "Format Tax" 2026 paper. The gap has mostly closed for the strongest models.
 - **Open-weight models**: 5-15pp drop on reasoning-heavy tasks is typical. Extraction tasks are near-zero.
 - **Biggest single mitigation**: put reasoning / rationale / description fields BEFORE answer fields in the schema. Field ordering alone explains most of the published variance.
-- **VLMs and video-VLMs**: **near-zero published work.** The proposed smoke test would produce the first direct free-form vs structured comparison for Molmo 2 and Gemma 4 on video, and the most rigorous test of Gemini's self-warning on video input specifically.
+- **VLMs and video-VLMs**: **near-zero published work.** Our n=1 spot check on Molmo 2 suggests the effect may be much larger than on text-LLMs; a proper controlled study would produce the first direct free-form vs structured comparison for Molmo 2 and Gemma 4 on video, and the most rigorous test of Gemini's self-warning on video input specifically.
 
 ## What the literature says
 

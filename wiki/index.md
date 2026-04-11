@@ -8,7 +8,7 @@ Central catalog of all wiki pages. Read this first when querying.
 
 ## Studies
 
-- **[VLM computer-use comparison](studies/vlm-computer-use-comparison.md)** — Molmo 2 vs Gemma 4 vs Gemini on computeruse-data-psai. Methodology draft complete, pending runbooks + first pass execution.
+- **[VLM computer-use comparison](studies/vlm-computer-use-comparison.md)** — Molmo 2 vs Gemma 4 vs Gemini on computeruse-data-psai. **First pass complete (2026-04-10)**: Gemini 2.5 Pro 4.52 > Flash 4.15 > Gemma 4-31B 3.82 > Gemma 4-26B A4B 3.67 > **Molmo 2-8B 2.02**. Molmo 2 fails catastrophically on computer-use video (text reading 1.87, action accuracy 1.18, task understanding 1.66, hallucination 1.21 on a 1-5 scale), directly disconfirming the paper's "beat Gemini 3 Pro on video tracking" claim for UI content. Pending: secondary judge reliability check on the 96 Gemini-target chunks.
 - [TQ video quality impact study](studies/tq-video-quality-impact.md) — **stub**, follow-up to the primary. Does TurboQuant KV compression degrade VLM video quality? First empirical datapoint in the TQ ecosystem. Hypotheses pre-registered.
 
 ## Entities

@@ -4,7 +4,7 @@ type: runbook
 tags: [runbook, dataset, psai, sampling, manifest, segmentation]
 created: 2026-04-10
 updated: 2026-04-10
-execution_log: [2026-04-10]
+execution_log: [2026-04-10 first-pass-complete]
 sources: [computer-use-datasets-research]
 ---
 

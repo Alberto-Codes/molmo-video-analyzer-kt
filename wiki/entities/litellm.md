@@ -4,12 +4,15 @@ type: entity
 tags: [litellm, api-client, unified-transport, vertex-ai, vllm, multi-provider]
 created: 2026-04-10
 updated: 2026-04-10
+first_pass_verdict: "works for hosted_vllm/ video targets; BROKEN for vertex_ai/ video targets — silently drops video content"
 sources: [litellm-adk-integration]
 ---
 
 # LiteLLM
 
 **The unified transport layer for this study.** Single `completion()` call surface across Vertex AI Gemini, vLLM-served open models, and 100+ other providers. Real value for a multi-VLM comparison because it eliminates per-provider API adapter code.
+
+> **🛑 KNOWN BUG (2026-04-10): LiteLLM's `vertex_ai/` provider silently drops video content.** Confirmed empirically: sending a `{"type": "video_url", "video_url": {"url": "data:video/mp4;base64,..."}}` content block to `vertex_ai/gemini-2.5-flash` returns a completion with `prompt_tokens: 17` (text-only budget) and `video_tokens: None` — the video is **not** forwarded to Vertex AI, and no error is raised. The model just sees the text part of the prompt. This is the most dangerous kind of bug: silent data loss with a plausible-looking response. **Do not use LiteLLM for Gemini video targets.** Use `google-genai` direct with `types.Part(inline_data=types.Blob(mime_type="video/mp4", data=video_bytes))` instead — the script `scripts/run_gemini_harness.py` in this repo shows the working pattern. LiteLLM is still fine for `hosted_vllm/` video targets (verified working with `video_url` + `file://` URI — confirmed at 3.4s latency on the first pass). This issue has not been reported upstream as of 2026-04-10; flag for a LiteLLM issue / PR when time allows.
 
 **Docs**: https://docs.litellm.ai/
 **PyPI**: https://pypi.org/project/litellm/
