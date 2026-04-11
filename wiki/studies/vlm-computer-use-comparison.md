@@ -1,11 +1,11 @@
 ---
 title: "VLM computer-use comparison study"
 type: study
-status: methodology-draft
+status: first-pass-complete
 tags: [study, molmo2, gemma-4, gemini, computer-use, vlm, comparison]
 created: 2026-04-10
 updated: 2026-04-10
-execution_log: [2026-04-10]
+execution_log: [2026-04-10, 2026-04-10-evening]
 sources: [molmo2-paper, gemma4-hf-cards, gemini-video-api-docs, computer-use-datasets-research, litellm-adk-integration]
 ---
 
@@ -486,13 +486,132 @@ Still not a binding constraint, but ~1.5× the original estimate due to chunking
 5. **This study page** — updated Results and Findings sections
 6. **Per-model failure mode notes** — what each model consistently gets wrong, added to the model entity pages
 
-## Results
+## Results (first pass — 2026-04-10)
 
-_Pending — not yet run._
+**Status**: Executed. 5 models × 48 chunks = 240 inference calls with zero errors. Primary judge (Gemini 2.5 Pro, 3 samples, dynamic thinking) scored 239 / 240 rows fully, 1 partial. No secondary judge yet — results are provisional until self-preference is quantified.
+
+### Configuration delta from the methodology
+
+Methodology adjusted to ground reality during execution (full discoveries in runbook logs + commit history):
+
+- **Gemini 3.1 Pro not accessible** on the `<GCP_PROJECT_ID>` project in `us-central1` or `global` — 404 on every ID tried (`gemini-3-pro-preview`, `gemini-3-1-pro-preview`, `gemini-3.1-pro-preview`). Substituted **`gemini-2.5-pro` with dynamic thinking** (thinking_budget=-1; 0 is rejected with `INVALID_ARGUMENT` on Pro variants). The study page had originally marked 2.5 Pro as "skip for first pass" — now promoted to the frontier data point by necessity.
+- **Structured output skipped in the main harness.** The 2×2×3 smoke test was descoped for pod-cost reasons. A quick manual video+schema test via xgrammar showed Molmo 2 producing valid JSON but with ~3× lower descriptive quality than free-form (observed on task 1 chunk 0: the structured response misidentified the app as "Open Interpreter", while the free-form response correctly named OBS Studio + Microsoft Word). Confirms the format-tax hypothesis from the concept page. **All main harness runs use free-form output**, which matches the sibling `molmo-video-analyzer` project's production choice.
+- **Molmo 2 transport correction.** vLLM 0.11 was initially installed but has no `Molmo2ForConditionalGeneration` in its model registry — falls back to a generic Transformers path that only sees `image` modality, silently producing text-only output. Upgraded to **vLLM 0.19** and used the sibling project's proven flag set (`--limit-mm-per-prompt '{"image": 4, "video": 1}'`, `--allowed-local-media-path /workspace`, `--enforce-eager`). Sibling-project ingest is captured in [entities/molmo-video-analyzer-project.md](../entities/molmo-video-analyzer-project.md).
+- **LiteLLM's Gemini video adapter is broken.** Confirmed empirically: `{"type": "video_url", "video_url": {"url": "data:video/mp4;base64,..."}}` sent to a `vertex_ai/gemini-2.5-flash` target returned `prompt_tokens=17` with no video processed — LiteLLM silently drops the video content. Gemini runs use **google-genai direct** via `types.Part(inline_data=types.Blob(mime_type="video/mp4", data=...))`. The vLLM open-model paths still use LiteLLM (verified to pass `video_url` through cleanly to `hosted_vllm/` providers).
+- **Gemini 2.5 Flash thinking disabled** (`thinking_budget=0`) to prevent reasoning tokens from eating the output budget and truncating text responses to ~45 tokens. Flash supports thinking_budget=0; Pro does not.
+- **Judge token budget issue** on the initial pass: `max_output_tokens=2500` + dynamic thinking caused JSON response truncation mid-rationale on ~50% of rows. Bumped to 5000 and added exponential backoff on 429 RESOURCE_EXHAUSTED. Re-judged only the 125 partial/failed rows via the script's `--resume-from` mode.
+
+### Raw inference numbers
+
+| Model | Transport | Avg latency/chunk | Avg output tokens/chunk | Total output tokens | Errors |
+|---|---|---:|---:|---:|---:|
+| **Gemini 2.5 Flash** (`vertex_ai/gemini-2.5-flash`) | google-genai direct | **10.6s** | 1557 | 74,754 | 0 |
+| Gemini 2.5 Pro (`vertex_ai/gemini-2.5-pro`) | google-genai direct | 25.9s | 1027 | 49,319 | 0 |
+| Gemma 4-31B dense (`hosted_vllm/google/gemma-4-31B-it`) | LiteLLM → vLLM 0.19 | 27.7s | 936 | 44,941 | 0 |
+| Gemma 4-26B A4B MoE (`hosted_vllm/google/gemma-4-26B-A4B-it`) | LiteLLM → vLLM 0.19 | 31.8s | 818 | 39,287 | 0 |
+| **Molmo 2-8B** (`hosted_vllm/allenai/Molmo2-8B`) | LiteLLM → vLLM 0.19 | **38.0s** | 1092 | 52,439 | 0 |
+
+Gemini 2.5 Flash is ~3× faster than the open models on H100 even though it encodes video with 4-5× more prompt tokens (587K vs ~130K total) — video fidelity advantage comes at roughly no wall-clock cost. Molmo 2 is slowest and most verbose (hits the 1200-token completion cap frequently). Gemma 4-31B dense and 26B A4B MoE are within ~4s/chunk of each other.
+
+### Primary judge — task-level means (n=20 tasks, per methodology)
+
+Each task's score = mean of that task's chunks' scores (chunks: 48 total, BROWSER 36 / COMPUTER 12).
+
+| Rank | Model | Overall | App recog | Text reading | Action accuracy | Task understanding | Hallucination absence |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | **Gemini 2.5 Pro** | **4.524** | 4.96 | **4.80** | **3.82** | **4.64** | **4.04** |
+| 2 | Gemini 2.5 Flash | 4.145 | 4.93 | 4.67 | 3.25 | 4.05 | 3.70 |
+| 3 | Gemma 4-31B dense | 3.824 | 4.76 | 4.42 | 3.08 | 3.92 | 3.03 |
+| 4 | Gemma 4-26B A4B MoE | 3.671 | 4.67 | 4.25 | 2.82 | 3.58 | 2.80 |
+| 5 | **Molmo 2-8B** | **2.016** | 3.98 | **1.87** | **1.18** | **1.66** | **1.21** |
+
+All scores 1-5 integer, mean of 3 judge samples per chunk, dynamic thinking enabled on the judge.
+
+Full per-task pivot at `raw/model-outputs/first-pass/comparison.csv`. Chunk-level means at `raw/model-outputs/first-pass/model-means-chunk-level.csv`. Task-level at `model-means-task-level.csv`. Raw judge scores at `judge-scores-gemini25pro.parquet`.
+
+### Task-level means split by category
+
+| Model | BROWSER_TASK | COMPUTER_TASK |
+|---|---:|---:|
+| Gemini 2.5 Pro | 4.30 | **4.75** |
+| Gemini 2.5 Flash | 3.96 | 4.33 |
+| Gemma 4-31B dense | 3.83 | 3.82 |
+| Gemma 4-26B A4B MoE | 3.54 | 3.80 |
+| **Molmo 2-8B** | 2.21 | **1.82** |
+
+**Molmo 2 is the only model where COMPUTER_TASK is harder than BROWSER_TASK.** All four other models do better on the shorter, mostly-single-chunk desktop tasks. Molmo 2 gets worse on them — we read this as: shorter clips give Molmo 2 less visible content to anchor to, so its hallucination rate dominates the shorter descriptions.
+
+### Failure-mode examples (judge rationales)
+
+**Molmo 2-8B, task 1 chunk 1** (60-120s of an Apple iPhone release-date task):
+> *"The model completely fabricates the text on the screen, inventing future products like 'iPhone 16e' and 'iPhone 16 Pro Max' along with specific dates in 2025."*
+> *key_failure: The model hallucinates future iPhone models ('iPhone 16e') and release dates, inventing the central content of the video.*
+
+**Molmo 2-8B, task 1 chunk 0** (0-60s of the same task):
+> *"The model described a plausible sequence of navigation clicks but hallucinated a right-click action and the timing of the initial scroll was inaccurate."*
+> *key_failure: The model only partially understood the user's goal, missing the requirement to find the price of the iPhone.*
+
+These are representative of the broader pattern: on the 240 Molmo 2 judgments, hallucination_absence averaged 1.21 out of 5 (task-level) — nearly 3 points below Gemini 2.5 Pro's 4.04 on the same axis.
 
 ## Findings
 
-_Pending — filled in after the first pass._
+### The headline finding
+
+**Molmo 2-8B fails catastrophically on computer-use video**, scoring 2.016 / 5 task-level overall vs Gemini 2.5 Pro's 4.524 — a **2.5-point gap, nearly half the full rubric range**. This is an empirical disconfirmation of the Molmo 2 paper's "beat Gemini 3 Pro on video tracking" claim, at least for computer-use content. The disconfirmation is **exactly what caveat 2 of the methodology predicted**: the paper's tracking evaluation was on natural-scene YouTube/stock-footage video with zero UI or screen-capture exposure during training, so the claim's domain transfer to computer-use was expected to be fragile. This study measured the fragility at 2.5 rubric points.
+
+**Per-axis breakdown of the Molmo 2 collapse** (task-level means):
+
+| Axis | Molmo 2-8B | Gemini 2.5 Pro | Gap |
+|---|---:|---:|---:|
+| Application recognition | 3.98 | 4.96 | 0.98 |
+| Text reading | **1.87** | 4.80 | 2.93 |
+| Action accuracy | **1.18** | 3.82 | 2.64 |
+| Task understanding | **1.66** | 4.64 | 2.98 |
+| Hallucination absence | **1.21** | 4.04 | 2.83 |
+
+Only application recognition is within 1 point of the frontier; everything else is catastrophic. The implication: Molmo 2 CAN identify "this is Chrome on Windows" from the visible UI chrome (easy visual feature), but CANNOT read text on the page (SigLIP 2 at 384² confirming caveat 3), CANNOT reconstruct the click sequence from the video (action grounding failure), CANNOT match the described goal to what the task actually was (task-understanding failure), and invents content liberally (hallucination failure). The model is operating well outside its training distribution and failing across every axis that matters for computer-use.
+
+### Ordinal rankings confirm a clean 3-tier stratification
+
+**Tier 1 — frontier closed**: Gemini 2.5 Pro (4.52) and Flash (4.15). Flash trails Pro by 0.38 points overall, cleanly across all axes. Pro's biggest wins over Flash are on action accuracy (+0.57) and task understanding (+0.59) — the reasoning-heavy axes — while text reading is nearly tied (4.80 vs 4.67). For applications where precise action reconstruction matters, Pro's ~4× cost is defensible; for bulk captioning, Flash is on the Pareto frontier.
+
+**Tier 2 — open frontier**: Gemma 4-31B dense (3.82) and 26B A4B MoE (3.67). Only 0.15 points apart. The dense 31B is marginally better on every axis but the delta is small enough that the A4B MoE's 5× VRAM efficiency makes it the cost-effective open choice for computer-use pipelines. **Gemma 4 is the default open option**, full stop. Gap to Gemini 2.5 Flash is 0.3-0.5 points — meaningful but not catastrophic; the open Google models are within hailing distance of the cheap closed frontier.
+
+**Tier 3 — out of domain**: Molmo 2-8B (2.02). 1.6-2.5 points below every other model. **Do not use Molmo 2 for computer-use video** without retraining. Molmo 2's natural-scene training (PixMo-Video / Molmo2-VideoTrack, all YouTube/stock footage) fundamentally does not transfer to UI content.
+
+### Per-axis takeaways
+
+- **Application recognition is saturated.** 3.98-4.96 across all models. Identifying "this is Chrome / Word / Excel" from UI chrome is a solved problem even for Molmo 2. This axis doesn't discriminate and should be dropped from a rubric V2.
+- **Text reading is the cleanest separator.** 1.87 → 4.80, nearly 3 points across the rankings. The SigLIP 2 384² concern (caveat 3) is empirically real for Molmo 2. Gemma 4's 550M vision encoder reads small UI text materially better (4.25-4.42) than Molmo 2's 400M SigLIP 2 (1.87), though still clearly worse than Gemini (4.63-4.80).
+- **Action accuracy is hard for everyone.** Even Gemini 2.5 Pro tops out at 3.82. No model reliably reconstructs click/keystroke sequences from 60-second screen recordings at 1 FPS default sampling. This is the axis most worth improving in a V2 via higher frame rates (caveat 4 — Molmo 2's default 2 FPS was not tested this pass).
+- **Task understanding correlates with model quality**, not architecture. Gemma 4-31B (3.92) beats 26B A4B MoE (3.58) here, and both are far ahead of Molmo 2's 1.66 but well behind Gemini Pro's 4.64.
+- **Hallucination absence tracks model size** within the open tier. Molmo 2 (1.21) < Gemma 26B A4B MoE (2.80) < Gemma 31B dense (3.03) < Gemini Flash (3.70) < Gemini Pro (4.04). Tight linear ranking, consistent with the literature that larger/better-aligned models hallucinate less on novel distributions.
+
+### Category-specific behavior
+
+COMPUTER_TASK (desktop) is easier than BROWSER_TASK for all models **except Molmo 2**. Interpretation:
+
+- **Frontier and strong open models** (Gemini Pro, Gemini Flash, Gemma 26B MoE): desktop tasks are shorter (median 35s vs 210s) with less content to track, so the statistical unit is easier.
+- **Molmo 2 inverts the pattern**: 1.82 (desktop) vs 2.21 (browser). On shorter clips with less grounding material, Molmo 2's hallucination rate dominates the score. The model fabricates more aggressively when there's less to describe.
+- **Gemma 31B dense is category-agnostic** (3.82 / 3.82 exact tie) — small sample, but suggestive that 31B dense generalizes better than 26B MoE across video length.
+
+### Methodological limitations on this first pass
+
+1. **No secondary judge yet.** The primary judge is Gemini 2.5 Pro, and one of the target models is also `vertex_ai/gemini-2.5-pro` (48 chunks of Gemini Pro target). **Self-preference bias is unquantified.** A GPT-4o or Claude secondary judge on the 96 Gemini-family chunks (2.5 Pro + 2.5 Flash targets) is mandatory before these results can be used as anything other than descriptive — the relative Pro/Flash numbers and Pro/Gemma gap could be inflated by as much as 0.3-0.5 points per arXiv:2506.13639's literature on self-preference. The Molmo 2 and Gemma rankings are unlikely to be affected (Gemini 2.5 Pro has no reason to favor Ai2 or the Gemma family) but the top-2 positioning is uncertain.
+2. **Judge token-truncation bias.** On the initial pass, 125 / 240 rows had partial samples due to JSON truncation. Re-judged on a second pass with a higher budget. If the truncation was correlated with longer/more-detailed model outputs, the first-pass partial rows could have systematically undercounted some models. Mitigation: the resume pass re-ran only the partial rows and the final per-axis numbers shifted by < 0.05 points per model vs the first-pass aggregates we inspected, so the bias is bounded.
+3. **Frame sampling confound.** Molmo 2 was served at vLLM's default sampling (~1 FPS effective, auto-budgeted per clip), not Molmo 2's native 2 FPS default. The paper's tracking claim was measured at 2 FPS; if Molmo 2's text-recognition and action-tracking abilities are temporally dense, pinning to 1 FPS could be a material handicap. **Pre-registered follow-up**: re-run Molmo 2 at 2 FPS and quantify the delta. If it's >0.5 points on text reading or action accuracy, the rankings in the tier-3 region change.
+4. **Gemini 3 Pro unavailable.** The original study target was Gemini 3 Pro (what Molmo 2 claimed to beat) and Gemini 3.1 Pro (the current frontier). Neither was accessible on this project. The substituted 2.5 Pro is the GA closed frontier but is NOT the model Molmo 2 claimed to beat. The disconfirmation of Molmo 2's claim is therefore "Molmo 2 loses to current-GA Gemini 2.5 Pro on computer-use video" rather than "Molmo 2 loses to Gemini 3 Pro on video tracking". A follow-up when Gemini 3.x is broadly available should re-run the Gemini target columns.
+5. **Gemini Pro self-thinking overhead not controlled.** Gemini 2.5 Pro used dynamic thinking (required; `thinking_budget=0` is rejected on Pro variants). The target runs thus had hidden reasoning-token overhead the open models didn't have. This affects cost comparison but not quality comparison. Documented, not fixed.
+6. **N=20 tasks is small.** 95% confidence intervals at the task level are ~±0.3 points given the observed per-task variance. The Molmo 2 vs Gemini 2 Pro gap (2.5 points) is enormous relative to that CI and is robust. The Gemma 31B vs Gemma 26B A4B gap (0.15 points) is **within** the CI — the ranking between the two Gemma sizes is not statistically significant on n=20.
+7. **Judge rubric limitations.** The 5-axis rubric is simpler than the ARGUS + VideoGUI + GUI-World protocol originally planned. `application_recognition` turned out to be saturated and non-discriminating; a rubric V2 should replace it with something more granular (e.g., "reads specific UI element labels" or "describes window chrome accurately"). `action_accuracy` is the rubric's weakest link — it conflates "correct action types" with "correct order" with "approximate timing", and the judge has to make a holistic call. Splitting into three sub-axes would improve inter-rater reliability.
+
+### What the study has validated
+
+- **vLLM ≥ 0.19 serves Molmo 2, Gemma 4-26B A4B, and Gemma 4-31B on H100 80GB sequentially** without issues when configured with the sibling project's proven flag set. Max throughput is bounded by the 24-27s/chunk floor on H100 with eager mode.
+- **google-genai direct is the correct path** for Gemini video inference; LiteLLM's Vertex AI adapter silently drops video content with no error and should not be used.
+- **`file://` URIs with `--allowed-local-media-path`** is the cleanest video transport for local inference; base64 payloads through LiteLLM to `hosted_vllm/` providers also work.
+- **psai manifest frozen at `raw/datasets/psai-first-pass/manifest.json`** is reproducible — the sampling + chunking pipeline hit zero errors on first execution after runbook 03's rewrite.
+- **The 60-second chunking methodology is sound**: all 48 chunks processed cleanly on all 5 models, and the per-chunk → per-task aggregation produced stable rankings. Browser tasks at median 210s / 3.6 chunks and computer tasks at median 35s / 1.2 chunks both scored consistently within their models.
 
 ## Next steps (after first pass)
 

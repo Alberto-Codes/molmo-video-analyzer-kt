@@ -1,0 +1,6 @@
+model_short,application_recognition,text_reading,action_accuracy,task_understanding,hallucination_absence,overall
+Gemini 2.5 Pro,4.924,4.66,3.674,4.417,3.84,4.375
+Gemini 2.5 Flash,4.875,4.632,3.229,3.937,3.514,4.063
+Gemma 4-31B,4.667,4.236,3.035,3.854,2.889,3.743
+Gemma 4-26B A4B,4.528,3.951,2.896,3.438,2.722,3.521
+Molmo 2-8B,4.16,1.931,1.229,1.562,1.319,2.076
