@@ -74,9 +74,111 @@ Simpler: skip the laptop step entirely. Spin up a single long-lived RunPod sessi
 
 **Recommendation**: if the smoke test passed clean, go all-RunPod for the final run (single environment, one set of results, fewer merge bugs). Reserve laptop mode for re-runs and debugging.
 
-## The harness script
+## The harness scripts — what actually runs
 
-Create `scripts/harness.py`:
+The first pass uses **two harness scripts**, split by provider family:
+
+- **`scripts/run_harness.py`** — handles all three `hosted_vllm/` targets (Molmo 2-8B, Gemma 4-26B A4B, Gemma 4-31B). Uses LiteLLM with `video_url` content type pointing at `file://` URIs. Verified: LiteLLM passes `video_url` cleanly to `hosted_vllm/` providers.
+- **`scripts/run_gemini_harness.py`** — handles `vertex_ai/` Gemini targets (2.5 Flash, 2.5 Pro). Uses `google-genai` direct with `types.Part(inline_data=types.Blob(mime_type="video/mp4", data=video_bytes))` because **LiteLLM's `vertex_ai/` adapter silently drops video content** — verified empirically: returns `prompt_tokens: 17` with no video processed and no error raised. See [entities/litellm.md](../entities/litellm.md).
+
+Both scripts iterate `manifest["tasks"][*].chunks[*]` (48 chunks from 20 tasks) and write one parquet per model run with columns: `task_id, unique_data_id, category, difficulty, chunk_idx, chunk_path, start_sec, end_sec, events_in_window, model, output, prompt_tokens, completion_tokens, latency_s, error`. Both save incrementally after each row so a crash loses at most one in-flight result.
+
+### Key design choices embedded in the scripts
+
+**Prompt** (identical across all 5 models, free-form not structured per runbook 05 descope):
+
+```
+You are analyzing a screen recording of a user performing a computer task.
+
+Describe what happens in this video in detail. Include:
+1. Application and environment
+2. Text visible on screen
+3. User actions in order with approximate timestamps
+4. UI state changes
+5. Apparent overall goal
+
+Be precise and grounded in what you actually see. Do not speculate beyond the
+visual evidence. If text is too small to read, say so explicitly rather than
+guessing.
+```
+
+**Sampling / generation config**:
+- `temperature=0.0` across all models
+- `max_tokens=1200` for vLLM targets (Molmo 2 / Gemma) — Molmo 2 hits the cap often, Gemma rarely
+- `max_tokens=2000` for Gemini 2.5 Flash
+- `max_tokens=3000` for Gemini 2.5 Pro (room for text + thinking overhead)
+- **`thinking_budget=0` on Gemini 2.5 Flash** — required, else reasoning tokens eat the budget and text truncates at ~45 tokens
+- **`thinking_budget=-1` on Gemini 2.5 Pro** — required, `thinking_budget=0` is rejected with `INVALID_ARGUMENT`
+
+**Video transport**:
+- **vLLM path**: `{"type": "video_url", "video_url": {"url": "file:///workspace/.../chunk.mp4"}}`. vLLM reads the file server-side inside the `--allowed-local-media-path` mount and handles decoding + frame sampling internally. **No client-side frame extraction** — unlike the original design which pre-decoded with torchcodec and sent individual image_url blocks.
+- **Gemini path**: `types.Part(inline_data=types.Blob(mime_type="video/mp4", data=video_bytes))` — raw MP4 bytes embedded in the request. Gemini decodes server-side.
+
+**Events not used during inference.** Events are ground truth for the judge (runbook 07), not model input. Models see only the chunk MP4 and the prompt. This makes the harness deterministic per `(chunk_path, model, temperature)` and enables the judge to score descriptions against events without information leakage.
+
+### Running the vLLM harness
+
+```bash
+source /workspace/.venv-mvakt/bin/activate
+cd /workspace/molmo-video-analyzer-kt
+
+# Serve Molmo 2 per runbook 04, then:
+python3 scripts/run_harness.py \
+    --model hosted_vllm/allenai/Molmo2-8B \
+    --api-base http://127.0.0.1:8000/v1 \
+    --out molmo2-8b-full.parquet \
+    --max-tokens 1200
+
+# Stop Molmo 2 serve, start Gemma 26B on 8010, then:
+python3 scripts/run_harness.py \
+    --model hosted_vllm/google/gemma-4-26B-A4B-it \
+    --api-base http://127.0.0.1:8010/v1 \
+    --out gemma4-26b-a4b-full.parquet \
+    --max-tokens 1200
+
+# Stop Gemma 26B, start Gemma 31B on 8020, then:
+python3 scripts/run_harness.py \
+    --model hosted_vllm/google/gemma-4-31B-it \
+    --api-base http://127.0.0.1:8020/v1 \
+    --out gemma4-31b-full.parquet \
+    --max-tokens 1200
+```
+
+Per-model wall time on H100 (first-pass actual): Molmo 2-8B ~30.5 min, Gemma 4-26B A4B ~25.5 min, Gemma 4-31B dense ~22.2 min. Total ~78 min plus ~15 min for serve swaps.
+
+### Running the Gemini harness
+
+No GPU needed. Can run from the laptop concurrently with the pod serving open models.
+
+```bash
+source .venv-kt/bin/activate   # laptop venv with google-genai installed
+export GOOGLE_APPLICATION_CREDENTIALS=$HOME/.config/gcloud/application_default_credentials.json
+export GOOGLE_CLOUD_PROJECT=<GCP_PROJECT_ID>
+export GOOGLE_CLOUD_LOCATION=us-central1
+export GOOGLE_GENAI_USE_VERTEXAI=true
+
+# Gemini 2.5 Flash — thinking disabled
+python3 scripts/run_gemini_harness.py \
+    --model gemini-2.5-flash \
+    --out gemini-2.5-flash-full.parquet \
+    --max-tokens 2000 \
+    --thinking-budget 0
+
+# Gemini 2.5 Pro — dynamic thinking required (budget=0 is rejected)
+python3 scripts/run_gemini_harness.py \
+    --model gemini-2.5-pro \
+    --out gemini-2.5-pro-full.parquet \
+    --max-tokens 3000 \
+    --thinking-budget -1
+```
+
+First-pass wall time: Flash ~8.5 min, Pro ~20.8 min.
+
+**Gemini 3.x note**: the first-pass target was `gemini-3-1-pro-preview` but every variant returned 404 on `<GCP_PROJECT_ID>` in both `us-central1` and `global`. Substituted 2.5 Pro. When Gemini 3.x is broadly available, bump the `--model` arg and re-run just the Gemini target columns (~30 min + API cost, no pod needed).
+
+<!-- STALE REFERENCE SKETCH BELOW — retained for historical context, do NOT use -->
+<details>
+<summary>Original pre-execution script sketch (stale, do not use — conflicts with the scripts above)</summary>
 
 ```python
 #!/usr/bin/env python
@@ -306,6 +408,8 @@ if __name__ == "__main__":
     main()
 ```
 
+</details>
+
 ## Step 1: Serve the models (laptop phase)
 
 Per runbook 04:
@@ -360,60 +464,62 @@ python scripts/harness.py --phase runpod-31b-only \
                           --output raw/model-outputs/first-pass/raw-responses-31b.parquet
 ```
 
-## Step 3: Merge results
+## Step 3: Sync parquets back to laptop
+
+The pod has no git remote for the kt, so pull the five parquets back to the laptop checkout for committing:
 
 ```bash
-# On the laptop after pulling the 31b parquet back from RunPod
-python <<'PYEOF'
-import pandas as pd
-laptop = pd.read_parquet("raw/model-outputs/first-pass/raw-responses-laptop.parquet")
-runpod = pd.read_parquet("raw/model-outputs/first-pass/raw-responses-31b.parquet")
-merged = pd.concat([laptop, runpod], ignore_index=True)
-merged.to_parquet("raw/model-outputs/first-pass/raw-responses.parquet")
-print(f"Merged: {len(merged)} rows from {merged['model'].unique()}")
-PYEOF
+# On the LAPTOP:
+scp -P <pod-ssh-port> -i ~/.ssh/<key> \
+  "root@<pod-ip>:/workspace/molmo-video-analyzer-kt/raw/model-outputs/first-pass/*.parquet" \
+  ~/Projects/molmo-video-analyzer-kt/raw/model-outputs/first-pass/
 ```
 
-**Expected**: 100 rows (20 clips × 5 models), all five model names present.
+Gemini parquets can either be produced directly on the laptop (if running the Gemini harness there) or synced alongside the vLLM outputs.
 
-## Step 4: Verify the raw-responses parquet
+## Step 4: Verify the parquets
 
 ```bash
-python <<'PYEOF'
+python3 -c "
 import pandas as pd
-df = pd.read_parquet("raw/model-outputs/first-pass/raw-responses.parquet")
-
-print(f"Total rows: {len(df)}")
-print(f"Unique clips: {df['clip_id'].nunique()}")
-print(f"Unique models: {df['model'].nunique()}")
-print(f"Errors: {df['error'].notna().sum()}")
-
-print("\nPer-model counts:")
-print(df.groupby("model").size())
-
-print("\nSample response from Molmo 2:")
-molmo_row = df[df["model"] == "molmo2-8b"].iloc[0]
-print(molmo_row["response"][:500] if molmo_row["response"] else "(no response)")
-PYEOF
+from pathlib import Path
+for f in sorted(Path('raw/model-outputs/first-pass').glob('*-full.parquet')):
+    df = pd.read_parquet(f)
+    n_ok = int(df['error'].isna().sum())
+    print(f'{f.name:40s} rows={len(df)} ok={n_ok} avg_lat={df[\"latency_s\"].mean():5.1f}s avg_comp={int(df[\"completion_tokens\"].mean()):5d}')
+"
 ```
 
-**Expected**: 100 rows, 5 unique models, 20 unique clips, 0 errors, sensible sample response.
+**Expected (first-pass actual)**:
+```
+gemini-2.5-flash-full.parquet            rows=48 ok=48 avg_lat= 10.6s avg_comp= 1557
+gemini-2.5-pro-full.parquet              rows=48 ok=48 avg_lat= 25.9s avg_comp= 1027
+gemma4-26b-a4b-full.parquet              rows=48 ok=48 avg_lat= 31.8s avg_comp=  818
+gemma4-31b-full.parquet                  rows=48 ok=48 avg_lat= 27.7s avg_comp=  936
+molmo2-8b-full.parquet                   rows=48 ok=48 avg_lat= 38.0s avg_comp= 1092
+```
+
+5 files × 48 rows = 240 total inference calls. On the first pass: 240/240 successful, zero errors.
 
 ## Checklist before moving to judge scoring
 
-- [ ] `raw/model-outputs/first-pass/raw-responses.parquet` exists
-- [ ] 100 rows (20 clips × 5 models)
-- [ ] All 5 model variants present: molmo2-8b, gemma4-26b-a4b, gemma4-31b, gemini-2.5-flash, gemini-3.1-pro
-- [ ] Error count manageable (< 5% — retry failed rows if more)
+- [ ] 5 parquets in `raw/model-outputs/first-pass/` — one per model, named `*-full.parquet`
+- [ ] Each parquet has 48 rows (one per chunk)
+- [ ] All 5 model names present: `hosted_vllm/allenai/Molmo2-8B`, `hosted_vllm/google/gemma-4-26B-A4B-it`, `hosted_vllm/google/gemma-4-31B-it`, `vertex_ai/gemini-2.5-flash`, `vertex_ai/gemini-2.5-pro`
+- [ ] Error count manageable (< 5% per model — re-run the failing rows with `--limit`, or just retry the full run if prefix caching will make it fast)
 - [ ] Sample responses look plausible on spot-check
 
 **All ticked?** → `07-judge-scoring.md`
 
 ## Troubleshooting
 
-- **vLLM OOM on Gemma 4-31B even on H100**: drop `--gpu-memory-utilization` to 0.88, max-model-len to 4096
-- **Gemini 2.5 Flash returns `INVALID_ARGUMENT: Video exceeds 20 MB`**: inline base64 is limited to 100 MB total request, but individual file block has stricter limits. Use `Part.from_uri(gs://...)` via a GCS bucket instead, or shrink clips
-- **Gemini 3.1 Pro quota errors**: preview models have tighter quotas. Add retries with exponential backoff in `run_one`
+- **vLLM OOM on Gemma 4-31B even on H100**: drop `--gpu-memory-utilization` to 0.88, max-model-len to 4096. First-pass actual was 0.92 util and fit with ~3 GB headroom.
+- **LiteLLM returns prompt_tokens=17 on a Gemini target**: the video content was silently dropped. Use `scripts/run_gemini_harness.py` (google-genai direct) instead — LiteLLM's Vertex AI adapter has this bug as of 2026-04-10.
+- **Gemini 2.5 Flash text output truncates at ~45 tokens**: thinking is enabled and the reasoning tokens are eating the `max_output_tokens` budget. Pass `--thinking-budget 0` to the Gemini harness.
+- **Gemini 2.5 Pro returns `400 INVALID_ARGUMENT: "The model does not support setting thinking_budget to 0"`**: Pro variants require thinking. Pass `--thinking-budget -1` (dynamic) instead.
+- **vLLM 0.11 falls back to text-only mode on Molmo 2**: the registry has no `Molmo2ForConditionalGeneration` in 0.11. Upgrade to vLLM ≥ 0.19 (runbook 02 prerequisite).
+- **429 RESOURCE_EXHAUSTED on Vertex AI**: add exponential backoff. The harness scripts as committed don't have retry logic — add it per-model if rate-limited. First-pass Gemini runs had no 429s at 1 concurrent request; the judge run needed retries at 8 concurrent.
+- **Gemini 3.x preview returns 404**: it's not accessible on every GCP project. Fall back to 2.5 Pro / Flash and document as a methodology limitation.
 - **LiteLLM `response_format` not passed to vertex_ai backend**: upgrade LiteLLM to ≥1.60 and verify with `litellm._version`
 - **Molmo 2 responses truncated at max_tokens**: bump `--max-model-len` to 16384 and `MAX_TOKENS` to 4096
 - **Phase A takes > 2 hours on laptop**: check nvidia-smi while running — if GPU util is low, the bottleneck is frame decoding or network, not compute
