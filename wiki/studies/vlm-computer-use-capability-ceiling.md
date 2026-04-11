@@ -5,9 +5,17 @@ status: scaffold
 tags: [study, molmo2, gemma-4, gemini, computer-use, vlm, per-model-config, capability-ceiling]
 created: 2026-04-10
 updated: 2026-04-10
+prerequisites_verified: 2026-04-10
 sources: [molmo2-hf-card, molmo2-paper, gemma4-hf-cards, gemini-video-api-docs, sibling-molmo-video-analyzer-project]
 related_studies: [vlm-computer-use-comparison]
 ---
+
+> **Prerequisites verified 2026-04-10** via [runbook 10a](../runbooks/10a-prerequisite-verifications.md). Two findings that update this study's scope:
+>
+> 1. **Gemma 4 chat template was applied correctly in the first pass.** vLLM's `safe_apply_chat_template` is called server-side before inference, and Gemma 4's chat template includes a built-in `<|channel>thought<channel|>` reasoning phase that happens invisibly. First-pass Gemma 4 scores (26B A4B: 3.671, 31B dense: 3.824) are trustworthy. **H2 revised**: expect essentially zero movement on Gemma 4, not ±0.3.
+> 2. **Molmo 2's `sampling_fps=2` is already set in the model's video_preprocessor_config.json, but vLLM hard-caps the frame budget at ~33 frames per call regardless of clip duration.** At 60s chunks, 33 frames / 60s = effective 0.55 FPS, far below the 2 FPS the config targets. At 15s chunks, 33 / 15 = 2.2 FPS, matching the paper's native rate. **H1's direction and magnitude hold, but the mechanism needs correction**: shortening chunks unlocks Molmo 2's native sampling, not because we're overriding a flag but because the fixed frame budget only achieves high FPS on short clips. No `--media-io-kwargs` flag change needed.
+>
+> Also corrected: Molmo 2's video resolution is **378×378**, not 384×384. The study page's caveat 3 pixel-arithmetic numbers are slightly tightened (1920/378 = 5.08× linear downscale, 12pt UI text ≈ 3.15 px per character). Finding unchanged; small-UI-text sub-legibility still holds.
 
 # VLM computer-use capability ceiling study
 
@@ -65,7 +73,7 @@ Each config is grounded in the model's own published documentation. If the docs 
 | Chunking impact | 210s browser task → **14 chunks** at 15s | 3x more chunks than first pass |
 | Total inference calls | ~14 chunks × 10 browser + ~3 chunks × 10 desktop ≈ **170 calls** | vs. 48 in first pass for this model |
 
-**Open question**: can vLLM 0.19's media_io_kwargs actually force 2 FPS on Molmo 2, or do we have to edit `video_preprocessor_config.json` in the cached snapshot? Needs a smoke test before committing to the full run. If vLLM can't be forced and we don't want to edit the cache, fallback is HF transformers direct via `AutoModelForImageTextToText` with `trust_remote_code=True` — slower but gives us `processor.apply_chat_template(fps=2, do_sample_frames=True)` as a supported kwarg.
+**Open question resolved 2026-04-10**: we don't need `--media-io-kwargs` at all. Molmo 2's `video_preprocessor_config.json` already says `sampling_fps=2`. The reason first-pass runs effectively ran at 0.55 FPS is that vLLM hard-caps the frame budget at ~33 frames per call (confirmed by probing 15s/30s/60s clips on the laptop container, which all returned ~33 frames worth of prompt tokens). Shortening chunks to 15s makes the 33-frame budget cover 15s × 2 FPS = 30 frames — matching the config's target. **The mechanism is duration, not a flag.** No serve config change needed; just re-chunk the manifest.
 
 ### Gemma 4-26B A4B MoE
 
@@ -173,11 +181,20 @@ Judge scores each inference unit independently, then aggregation happens at the 
 
 Before running the study, I commit to these predictions. Post-study deviations will be reported in the Findings section.
 
-**H1 — Molmo 2-8B recovers 0.5-1.5 rubric points from 2.02 baseline.**
-*Reasoning*: native 2 FPS + 15s chunks (Molmo's documented sweet spot) + the sibling project's validated forensic_v3 prompt should materially help text reading and action accuracy. New overall: **2.5-3.5**. Most likely 2.8-3.0. Still below Gemma 4 tier, but the gap narrows.
+**H1 — Molmo 2-8B recovers 0.5-1.5 rubric points from 2.02 baseline.** Has two possible mechanisms, depending on an H100 pre-flight test.
 
-**H2 — Gemma 4 (both variants) moves ±0.3 points.**
-*Reasoning*: if the first-pass harness applied the chat template correctly, Gemma 4 was already near its ceiling and won't move. If the chat template was NOT applied correctly (open question flagged above), Gemma 4 could jump 0.3-0.5 points. Either way, small change.
+*H1a (preferred, cheap)*: **On H100 with aggressive flags**, Molmo 2 can see 2 FPS at the same 60s chunks from the first-pass manifest. Target config: `--max-model-len 24576 --max-num-batched-tokens 24576 --gpu-memory-utilization 0.95 --media-io-kwargs '{"video": {"num_frames": 120}}'`. Math: at 81 tok/frame, 120 frames = ~9720 video tokens, well under 24k max_model_len. At 60s clip × 2 FPS = 120 frames matches the native config. **No re-chunking required** — reuse the 48-chunk manifest, just bump the serve flags. Inference budget unchanged (48 calls × Molmo 2 @ ~45s each ≈ 36 min on H100). This is the preferred mechanism because it's cheap to verify and, if it works, makes the capability-ceiling Molmo 2 path trivial.
+
+*H1b (fallback, expensive)*: **If a hardcoded cap in Molmo 2's video processor sits below the max_model_len budget** (the laptop test showed ~33 frames at `max_model_len=6144`, and the first-pass at `max_model_len=8192` also showed ~35 frames, suggesting the cap is NOT simply `max_model_len/81`), then the only way to get 2 FPS temporal coverage is to re-chunk. Shortening to 15s chunks means 33 / 15 = **2.2 FPS effective**. Across a 210s browser task, total frames seen by Molmo 2 increases from 5 × 33 = 165 to 14 × 33 = 462 — a **2.8× bandwidth gain**. Inference budget jumps to ~170 calls for Molmo 2 (3.5× more than first pass).
+
+**Pre-flight test required** (~10 min on any H100): serve Molmo 2-8B with the H1a flags and send one of the committed first-pass 60s chunks. Check `prompt_tokens`:
+- ~9800-10000 → 120 frames → **H1a confirmed**, use path H1a
+- ~3000-3500 → still ~35 frames → **hardcoded cap**, fall back to H1b
+
+**Expected gain either way**: 0.5-1.5 rubric points. New overall: **2.5-3.5**, most likely 2.8-3.0. The mechanism distinction affects cost and complexity, not the predicted score.
+
+**H2 — Gemma 4 (both variants) moves < ±0.1 points. (revised down from ±0.3 after verification)**
+*Reasoning*: prerequisite verification confirmed vLLM's `safe_apply_chat_template` IS called server-side on Gemma 4 in the first pass, AND Gemma 4's chat template includes a native `<|channel>thought<channel|>` reasoning phase that was invisibly active. First-pass Gemma 4 output is clean markdown with no template leaks, meaning the thinking phase was happening correctly and transitioning into the output channel as designed. **Gemma 4 was already at its documented best config in the first pass.** There's no per-model optimization lever left except the structured output / prompt tweaks, both of which the first-pass spot check showed hurt open models (format tax). Expect essentially zero movement. The capability ceiling study may as well skip Gemma 4 entirely and use the first-pass Gemma scores — the only reason to re-run would be for statistical cross-check against the same-day Molmo 2 + Gemini reruns.
 
 **H3 — Gemini 2.5 Flash gains 0.2-0.5 points from MEDIA_RESOLUTION_HIGH + full-video context.**
 *Reasoning*: the first-pass judge rationale on task 1 chunk 1 penalized Flash for text-reading errors on small UI elements. 280 tok/frame is specifically designed to fix that. New overall: **4.3-4.6**.
