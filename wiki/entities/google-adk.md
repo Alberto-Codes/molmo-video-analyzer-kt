@@ -1,15 +1,17 @@
 ---
 title: "Google ADK (Agent Development Kit)"
 type: entity
-tags: [adk, google, agents, orchestration, litellm-wrapper, evaluation-framework]
+tags: [adk, google, agents, orchestration, litellm-wrapper, evaluation-framework, gepa-adk-foundation]
 created: 2026-04-10
-updated: 2026-04-10
+updated: 2026-04-11
 sources: [litellm-adk-integration]
 ---
 
 # Google ADK (Agent Development Kit)
 
-**Google's open-source agent framework.** Alberto's `../molmo-video-analyzer` project uses ADK for agent pipelines with a LiteLLM wrapper for non-Gemini models. For this comparison study, ADK is **partially relevant**: its LiteLlm wrapper is useful, but its evaluation framework is agent-trajectory-centric and not well-suited to side-by-side VLM quality comparison. **Decision: use LiteLLM directly for the study, skip ADK eval framework for this specific use case.**
+**Google's open-source agent framework.** Alberto's `../molmo-video-analyzer` project uses ADK for agent pipelines with a LiteLLM wrapper for non-Gemini models. For the first-pass and pass-2 comparison studies, ADK was partially relevant — the LiteLlm wrapper was useful but the built-in evaluation framework is agent-trajectory-centric and not well-suited to side-by-side VLM quality comparison, so we used LiteLLM directly and hand-rolled the harness + judge.
+
+> **Updated 2026-04-11**: ADK became directly relevant via [`gepa-adk`](gepa-adk.md) — Alberto's own package that builds evolutionary prompt optimization on top of ADK's `LlmAgent` primitive. The pass-3 capability-ceiling tiebreaker uses ADK as the target/critic runtime (via gepa-adk's API), not as the evaluation framework. We're still skipping ADK's built-in eval framework, but we're now dependent on ADK's `LlmAgent` + `Runner` + `DatabaseSessionService` primitives for the evolution loop. This revises the earlier "partially relevant" framing to **"relevant through gepa-adk as a foundation, not as a standalone eval tool"**.
 
 **Repo**: https://github.com/google/adk-python
 **Docs**: https://adk.dev/

@@ -37,6 +37,10 @@ Central catalog of all wiki pages. Read this first when querying.
 
 - **[Unsloth](entities/unsloth.md)** — Triton-kernel-fused LoRA/QLoRA trainer. 2× faster, 70% less VRAM than stock HF for supported models. Gemma 3/4, Qwen 2.5/3 VL, Llama 3.2 Vision, Pixtral — **no Molmo 2, no video input** (single-image/multi-image only). For our follow-up finetune study: Gemma 4 via Unsloth + keyframe-decomposed video data is the recommended path. For Molmo 2 or native video: HF transformers + peft directly instead. Research notes in [raw/unsloth-research.md](../raw/unsloth-research.md).
 
+### Prompt evolution tools
+
+- **[gepa-adk](entities/gepa-adk.md)** — Alberto's own package for evolving Google ADK agent instructions via genetic algorithm + critic-scored Pareto selection. Built on the [GEPA paper](https://arxiv.org/abs/2507.19457). **Supports multimodal video inputs and custom critics out of the box** — directly enables a pass-3 rematch of the capability-ceiling study, where instead of hand-writing per-model prompts (which failed in pass 2) we evolve them against the existing 5-axis judge as the critic. Research notes + pre-registered G1-G4 sketch in [raw/gepa-adk-research.md](../raw/gepa-adk-research.md).
+
 ### Vision encoders
 
 - [SigLIP 2](entities/siglip2.md) — Google DeepMind, Feb 2025. Molmo 2's vision tower (So400m/14 at 384²). Training data has no UI/screen-capture augmentation; higher-resolution variants (512², NaFlex) exist but Molmo 2 didn't use them.

@@ -451,7 +451,32 @@ Even with every numerical hypothesis missed, the study produced three useful sig
 
 ### Relationship to the finetune branch
 
-Before this study, the plan for the finetune follow-up was "Molmo 2 probably needs training, but prompt tuning might close some of the gap first". After this study, the prompt-tuning branch is empirically closed: 3.5× more visual bandwidth + a domain-specific prompt only moved Molmo 2's overall score +0.033 points. The gap to the frontier is not a prompting-and-config gap. It's a training-distribution gap. **Domain-adapted training is the only path forward for Molmo 2 on computer-use video.** The Unsloth + Gemma 4 branch remains the more promising near-term experiment (Unsloth-supported, video can be decomposed to keyframe datasets, LoRA is cheap), but the Molmo 2 finetune branch via HF transformers + PEFT direct is now the ONLY viable path for improving Molmo 2 specifically. The finetune study scaffold will be revised to reflect this.
+Before this study, the plan for the finetune follow-up was "Molmo 2 probably needs training, but prompt tuning might close some of the gap first". After this study, the hand-written prompt-tuning branch is empirically closed: 3.5× more visual bandwidth + a domain-specific prompt only moved Molmo 2's overall score +0.033 points. The gap to the frontier is not a prompting-and-config gap. It's a training-distribution gap. **Domain-adapted training is the only path forward for Molmo 2 on computer-use video.** The Unsloth + Gemma 4 branch remains the more promising near-term experiment (Unsloth-supported, video can be decomposed to keyframe datasets, LoRA is cheap), but the Molmo 2 finetune branch via HF transformers + PEFT direct is now the ONLY viable path for improving Molmo 2 specifically.
+
+### Pass 3 — GEPA-evolved prompts as the tiebreaker (pre-registered, not yet run)
+
+After the pass-2 failure, we found that Alberto's own [`gepa-adk`](../entities/gepa-adk.md) package — which is referenced from the sibling `molmo-video-analyzer` project's tech stack — does exactly the thing this study needed: **evolves agent instructions via genetic algorithm + critic-based Pareto frontier selection**, including multimodal video inputs.
+
+The pass-2 findings proposed three explanations for why hand-written per-model prompts failed:
+
+1. **Judge-rubric bias hypothesis**: the rubric rewards confident inference over grounded refusal
+2. **Prompt-specificity hypothesis**: the specific prompts we wrote were bad; better ones exist
+3. **Ceiling-vs-cooperation hypothesis**: per-model prompts structurally reduce output density
+
+**GEPA-ADK adjudicates (1) vs (2).** If we evolve prompts against the existing 5-axis judge as the critic, the evolution loop finds whatever prompts maximize judge score — regardless of literary style. If evolved prompts beat the first-pass generic, explanation 2 is correct (headroom exists, hand-writing is just hard). If they don't, explanation 1 is strongly supported (rubric is the ceiling).
+
+**Pass 3 pre-registered hypotheses** (committed 2026-04-11 in the [gepa-adk entity](../entities/gepa-adk.md)):
+
+- **G1**: at least one model's GEPA-evolved prompt beats its first-pass baseline by > 0.1 rubric points overall. Test of the rubric-ceiling explanation.
+- **G2**: Molmo 2-8B gets the biggest evolution win because its first-pass prompt was furthest from optimal. Expected +0.2 to +0.8.
+- **G3**: Gemini 2.5 Pro moves < ±0.1 because it was near the rubric ceiling in the first pass.
+- **G4**: evolved prompts from different target models have qualitatively different structures. If they converge, there's a single "rubric-optimal" prompt and the per-model framing was wrong from the start.
+
+**Methodology**: use psai chunks disjoint from the first-pass 20 as the evolution trainset (re-run `scripts/regen_psai_chunks.py` with a different seed). Run `gepa_adk.evolve()` per target model with the first-pass judge rubric as the critic's `output_schema`. Evaluate the evolved prompts on the original first-pass 20 tasks via the existing `scripts/run_harness.py` + `scripts/run_judge.py` pipeline.
+
+**Cost estimate**: ~$10-50 total across 5 models + evaluation. Cheaper than pass 2 because GEPA's early-stopping + smaller trainset reduce call count. Pod time: ~1-2 hours for the open-model targets.
+
+**Dependency**: none new — `gepa-adk` wraps ADK + LiteLLM which we already use. Vertex AI setup + `hosted_vllm/` provider paths carry over unchanged.
 
 ## Connections
 

@@ -35,8 +35,10 @@ Completed:
 - [x] First pass: **240 calls, 5 models, n=20 tasks, 48 chunks**, zero errors
 
 Pending:
-- [ ] **Secondary judge on Gemini target rows** — quantify Gemini 2.5 Pro self-preference on the 96 Gemini target chunks via GPT-4o or Claude. Until this runs, Tier-1 results are provisional.
-- [ ] **[Capability ceiling study (pass 2)](studies/vlm-computer-use-capability-ceiling.md)** — **scaffold committed, not yet run.** Re-run the same 20 tasks with each model configured to its own documented best practices (Molmo 2 at 2 FPS / 15s chunks / forensic_v3 prompt, Gemini with `MEDIA_RESOLUTION_HIGH`, Gemma 4 with `apply_chat_template` verification). Measures each model's ceiling, not its apples-to-apples position. Absorbs the Molmo 2 @ 2 FPS re-test and the Gemma 4 chat template verification as prerequisites. Pre-registered hypotheses H1-H8 in the study page.
+- [ ] **Secondary judge on Gemini target rows** — quantify Gemini 2.5 Pro self-preference on the 96 Gemini target chunks via GPT-4o or Claude. Applies to both first-pass and capability-ceiling studies. Until this runs, all tier-1 results remain provisional.
+- [x] **[Capability ceiling study (pass 2)](studies/vlm-computer-use-capability-ceiling.md)** — **executed 2026-04-11, H1-H4 all failed.** 4 of 5 models scored lower under hand-written per-model prompts than under the first-pass generic prompt. The prompt-tuning branch is empirically closed; the only remaining lever is training.
+- [ ] **[Capability ceiling pass 3 via gepa-adk](entities/gepa-adk.md)** — **pre-registered sketch committed**, not yet run. Instead of hand-writing prompts, evolve them against the existing 5-axis judge via Alberto's own [`gepa-adk`](entities/gepa-adk.md) package. Pre-registered G1-G4 in the gepa-adk entity page. Directly adjudicates the "bad prompts vs rubric ceiling" ambiguity from the pass-2 failure.
+- [ ] **Finetune study branch** — with prompt-tuning empirically closed for Molmo 2, the only path for Molmo 2 improvement is training. Gemma 4 via [Unsloth](entities/unsloth.md) + keyframe-decomposed video dataset is the cheapest iteration path; Molmo 2 via HF transformers + peft direct is the only option for Molmo 2 specifically.
 - [ ] Expand to AgentNet (OpenCUA) for a third-pass run with pyautogui ground truth (programmatic action verification)
 
 ## Open questions — most resolved by first pass

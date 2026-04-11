@@ -790,3 +790,38 @@ Paused and asked Alberto: what does `../molmo-video-analyzer` do? **Turns out it
 **Open question flagged for runbook 05**: the sibling uses OpenAI SDK directly. Our harness plans to use LiteLLM. Whether LiteLLM correctly passes the `video_url` content type through to the `hosted_vllm/` provider is **unverified** and must be smoke-tested before runbook 06's main harness runs.
 
 **Next up** (after committing this batch): resume runbook 05 — the 2×2×3 smoke test for format tax × schema ordering, which is also the gate that tests video + structured output end-to-end on real psai chunks.
+
+## [2026-04-11] gepa-adk ingest — the tool we needed for the pass-2 negative result
+
+Right after committing the capability-ceiling Results + Findings (`61e4763`) with its "H1-H4 all failed" verdict, Alberto flagged that his own package `gepa-adk` is the tool the study should have used. Ingested today.
+
+`gepa-adk` (PyPI, Alberto-Codes, Apache 2.0, v2.1.0) is an ADK-native evolutionary prompt optimizer built on the GEPA paper (arXiv:2507.19457). It evolves `LlmAgent.instruction` via genetic algorithm + critic-based scoring + Pareto frontier selection. Supports single agents, multi-agent groups, workflows (Sequential/Loop/Parallel), output schema evolution, generation config tuning, and **multimodal inputs including video**. The `examples/video_transcription_evolution.py` pattern maps 1:1 to our kt use case.
+
+**Why this matters**: the pass-2 findings proposed three explanations for why hand-written per-model prompts failed: (1) judge-rubric bias, (2) prompt-specificity, (3) ceiling-vs-cooperation. Explanation (2) — "the prompts we wrote were just bad, better ones exist" — was unfalsifiable without a prompt-ablation. GEPA directly provides that ablation: evolve candidates against the existing 5-axis judge as the critic, and if the evolved prompts beat the first-pass generic, (2) is correct. If not, (1) is strongly supported and the capability ceiling is fundamentally a judge limit.
+
+Committed in this session:
+
+- `raw/gepa-adk-research.md` — exhaustive extraction with package facts, core API, the multimodal video trainset format, critic presets, and a fully pre-registered sketch for "capability-ceiling pass 3" including G1-G4 hypotheses, holdout design, cost estimate, and open questions before a real run
+- `wiki/entities/gepa-adk.md` — first-class entity page with the runtime stack, the five evolution targets, relevance to the kt studies, planned pass-3 use, and 6 open questions that gate the actual execution
+- `wiki/index.md` — new "Prompt evolution tools" subsection linking `gepa-adk`, separate from the "Finetuning tools" Unsloth entry
+- `wiki/overview.md` — pending items revised to mark pass 2 as executed (failed) and pass 3 (gepa-adk) as the next branch. Finetune study branch reframed around Unsloth for Gemma 4 / HF-direct for Molmo 2.
+- `wiki/entities/google-adk.md` — updated framing: ADK was previously "partially relevant" with eval framework skipped; now "relevant through gepa-adk as a foundation, not as a standalone eval tool"
+- `wiki/studies/vlm-computer-use-capability-ceiling.md` — new "Pass 3 — GEPA-evolved prompts as the tiebreaker" subsection under Findings with the pre-registered G1-G4 hypotheses and methodology
+
+**Sibling project reference confirmed**: `../molmo-video-analyzer` README lists gepa-adk in its tech stack as "genetic prompt optimization". The ingest closes a loop — the kt was built to ground decisions in that sibling project, and the sibling's own optimization tool is now first-class in the kt.
+
+**Pass-3 pre-registered hypotheses** (committed):
+- **G1**: at least one model's GEPA-evolved prompt beats its first-pass baseline by > 0.1 rubric points overall. If false, rubric-ceiling explanation (1) is supported.
+- **G2**: Molmo 2 gets the biggest evolution win (+0.2 to +0.8). First-pass prompt was furthest from optimal.
+- **G3**: Gemini 2.5 Pro moves < ±0.1. Near rubric ceiling already.
+- **G4**: evolved prompts from different target models have qualitatively different structures. If they converge, there's a single "rubric-optimal" prompt.
+
+**Open questions before running pass 3**:
+1. vLLM `hosted_vllm/` path compatibility with ADK's `LlmAgent(model=LiteLlm(...))` — probably yes per sibling stack, but verify first
+2. Critic noise handling — judge uses T=0.7 + 3-sample mean; GEPA defaults to 1-sample — wrap?
+3. Vertex AI rate limits during evolution (10 iter × 4 workers × 20 trainset could hit 429)
+4. Evolution seed: start from first-pass generic (high baseline) or minimal prompt (more room)?
+5. Schema stability: lock the `VideoAnalysis` schema, only evolve instructions
+6. Holdout source: same-dist psai holdout (fastest) vs cross-dataset (strongest validity)
+
+**Not running pass 3 tonight.** The ingest is scaffolding + pre-registration. When the user is ready to execute, the full sketch and cost estimate are in `raw/gepa-adk-research.md`.
