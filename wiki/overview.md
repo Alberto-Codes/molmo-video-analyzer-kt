@@ -36,8 +36,8 @@ Completed:
 
 Pending:
 - [ ] **Secondary judge on Gemini target rows** — quantify Gemini 2.5 Pro self-preference on the 96 Gemini target chunks via GPT-4o or Claude. Until this runs, Tier-1 results are provisional.
-- [ ] **Molmo 2 at 2 FPS re-test** — the paper's tracking claim was measured at 2 FPS; first pass ran at ~1 FPS default. If 2 FPS recovers >0.5 points the tier-3 gap shrinks.
-- [ ] Expand to AgentNet (OpenCUA) for a second-pass run with pyautogui ground truth
+- [ ] **[Capability ceiling study (pass 2)](studies/vlm-computer-use-capability-ceiling.md)** — **scaffold committed, not yet run.** Re-run the same 20 tasks with each model configured to its own documented best practices (Molmo 2 at 2 FPS / 15s chunks / forensic_v3 prompt, Gemini with `MEDIA_RESOLUTION_HIGH`, Gemma 4 with `apply_chat_template` verification). Measures each model's ceiling, not its apples-to-apples position. Absorbs the Molmo 2 @ 2 FPS re-test and the Gemma 4 chat template verification as prerequisites. Pre-registered hypotheses H1-H8 in the study page.
+- [ ] Expand to AgentNet (OpenCUA) for a third-pass run with pyautogui ground truth (programmatic action verification)
 
 ## Open questions — most resolved by first pass
 

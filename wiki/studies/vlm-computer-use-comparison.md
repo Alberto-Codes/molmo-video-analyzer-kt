@@ -615,13 +615,12 @@ COMPUTER_TASK (desktop) is easier than BROWSER_TASK for all models **except Molm
 
 ## Next steps (after first pass)
 
-1. **Expand to AgentNet** (OpenCUA) if the first pass validates methodology — gives us pyautogui ground truth and programmatic action verification
-2. **Try higher `media_resolution`** on Gemini 3.1 Pro (`HIGH` = 280 tokens/frame vs default 70) to see if the extra fidelity helps with small UI text
-3. **Re-test Molmo 2 at its default 2 FPS** (up from the pinned 1 FPS) to quantify the temporal-resolution delta
-4. **Add Gemma 4 E4B** as a mobile-class data point (different 150M vision encoder)
-5. **Add Gemini 2.5 Pro** for the "stable production frontier" data point we skipped
-6. **Switch to structured extraction** (JSON schema output) rather than free-form description, for better automated scoring
-7. **Companion still-image study** on UI-Vision to isolate vision-tower quality from temporal reasoning
+1. **[Capability ceiling study (pass 2)](vlm-computer-use-capability-ceiling.md)** — scaffold committed. Re-run the same 20 tasks with **each model configured to its own documented best practices** instead of the first-pass uniform protocol. Molmo 2 at native 2 FPS + 15s chunks + Ai2 paper's prompt format + sibling Exp 030's forensic_v3 prompt. Gemma 4 with verified `apply_chat_template`. Gemini with `MEDIA_RESOLUTION_HIGH` + full-video context + structured output. Absorbs items 2, 3, and 6 from the old list (they became per-model configuration decisions inside that study). Pre-registered H1-H8 hypotheses in the study page.
+2. **Secondary judge on Gemini targets** — 288 calls via GPT-4o or Claude on the 96 Gemini-target chunks to quantify Gemini 2.5 Pro's self-preference. Applies to this first-pass study AND the capability ceiling study — run once per scored output set.
+3. **Expand to AgentNet / OpenCUA** (pass 3) — gives us pyautogui ground truth and programmatic action verification, not just LLM-as-judge scoring. Larger sample, harder methodology, separate study.
+4. **Add Gemma 4 E4B** as a mobile-class data point (different 150M vision encoder). Out-of-scope for pass 2 but a good third-pass addition.
+5. **Companion still-image study** on UI-Vision to isolate vision-tower quality from temporal reasoning. Helps explain WHY Molmo 2's text reading collapsed — is it the SigLIP 2 384² ceiling or the temporal compression?
+6. **Molmo 2 + finetune experiment** — sketched in the conversation log. LoRA finetune on AgentNet or a psai holdout via Unsloth on H100. Pre-registered success threshold: Molmo 2 + finetune ≥ 3.5 task-level overall (roughly matching Gemma 4-26B A4B). Separate study, not a pass of this one.
 
 ## Connections
 
