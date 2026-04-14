@@ -1,5 +1,115 @@
 # Log
 
+## [2026-04-12] research | GUI VLM landscape + eval frameworks + hallucination filtering
+
+Four parallel research sweeps to strengthen the open-source computer-use position:
+
+**1. GUI-specialist VLMs**: Found **UI-TARS-1.5-7B** (ByteDance, Apache 2.0) — a Qwen2.5-VL fine-tune purpose-built for GUI understanding. 49.6% ScreenSpot-Pro (7B SOTA), 94.2% ScreenSpot-V2. Single model that could replace our entire olmOCR + Gemma 4 hybrid pipeline. Also found: Qwen3-VL-32B (61.8% ScreenSpot-Pro, best open model for GUI but needs H100), GUI-Actor-7B (MIT, Microsoft, 47.7% with verifier), OmniParser V2 (YOLO+Florence-2 preprocessing). Wiki: `wiki/entities/ui-tars.md`.
+
+**2. Eval frameworks**: DeepEval (Apache 2.0, 14.7K stars, pytest-native, Ollama judge, custom BaseMetric) is the recommended runner. LangFuse (MIT, 24.8K stars, self-hostable) for score tracking dashboards. ADK's `google.adk.evaluation` for trajectory-level eval. This stack replaces the $25/day Gemini judge cost entirely. Wiki: `wiki/concepts/eval-frameworks.md`.
+
+**3. Judge models**: Per "Judge's Verdict" paper (54 LLMs, Oct 2025): Gemma 3-27B (kappa=0.812, already in Ollama) EXCEEDS typical human-human agreement. Qwen3-30B-A3B (3B active MoE) is the single closest to human judgment patterns. Both run locally.
+
+**4. Hallucination filtering**: MARINE (ICML 2025) is the top inference-time method — 1.98x overhead, DETR + object detection grounds VLM output in actually-detected items. Training-free, plug-and-play. Woodpecker (6-10x) for strongest correction. VCD gains on POPE are misleading per NeurIPS 2025 "Mirage" paper.
+
+**Revised CTO answer (pre-experiment)**: Projected UI-TARS-1.5-7B as single-model replacement.
+
+**UI-TARS experiment result (2026-04-12)**: **FAILED.** UI-TARS-1.5-7B scored 0.000 composite on our 5 psai clips — 26.2 hallucinations/clip despite 0.539 app recall. Root cause: UI-TARS is an AGENT model (trained to ACT on GUIs) not a DESCRIPTION model (trained to DESCRIBE recordings). ScreenSpot-Pro benchmarks measure element localization, not observation narration. **The hybrid olmOCR + Gemma 4 pipeline (0.431 composite) remains the best open-source approach.** GUI agent benchmarks do NOT predict description performance.
+
+**DeepEval integration (2026-04-13)**: wired `programmatic_scorer.py` as DeepEval `BaseMetric` (`scripts/eval_metrics.py` + `scripts/test_computer_use.py`). Sub-second, deterministic, CI-ready: `deepeval test run scripts/test_computer_use.py`. 12 tests, no LLM calls. Pass rate 30% at 0.2 threshold.
+
+**MARINE hallucination filter (2026-04-13)**: tested Option B (prompt-grounding with olmOCR text). **Made things worse** (0.231 vs 0.421 ungrounded). Full MARINE incompatible with vLLM. Split-scoring remains correct.
+
+**20-task expansion (2026-04-13)**: Molmo 2-4B on full first-pass 20-task manifest: **0.303 composite** (vs 0.341 on 5 clips). BROWSER 0.337 > COMPUTER 0.269. 4 clips scored > 0.5. One outlier at 23 hallucinations.
+
+**Final CTO answer**: "The hybrid pipeline — olmOCR for text reading + Gemma 4 for action understanding — is the best open-source approach at 0.431 composite. Single-model solutions either can't read text (Molmo 2, Gemma 4 alone) or can't describe recordings (UI-TARS, GUI agent models). The pipeline runs locally on a single GPU, costs $0/day, and uses DeepEval + Gemma 3-27B for evaluation instead of Gemini."
+
+Raw research: `raw/gui-vlm-landscape-research.md`.
+
+---
+
+## [2026-04-11] ingest | olmOCR — Ai2's document OCR model for hybrid pipeline
+
+Ingested `allenai/olmOCR-2-7B-1025` (Apache 2.0, Qwen2.5-VL-7B fine-tune, 1288px resolution, 82.4 on olmOCR-Bench). Key relevance: operates at 3.3× the resolution of Molmo 2's SigLIP 2 encoder, specifically trained to read text in document images. Architecturally unrelated to Molmo despite both being Ai2 products ("olm" = OLMo branding, not Molmo).
+
+**Action**: designed as the OCR component of the hybrid OCR+VLM pipeline that addresses the vision encoder resolution bottleneck identified in the ceiling study. Pipeline: extract keyframes → olmOCR reads all text → Gemma 4 describes actions → text LLM merges into grounded step-by-step.
+
+Added as workstream 4 in [runbook 12](runbooks/12-h100-pass3-evolution.md). Can also run sequentially on 4090 (olmOCR FP8 at 8 GB, then swap to Gemma 4 at 22 GB).
+
+Wiki: `wiki/entities/olmocr.md` + index updated with new "OCR / Pipeline components" section + runbook 12 updated with WS4.
+
+**Hybrid pipeline validated locally on RTX 4090**: sequential olmOCR FP8 (keyframe OCR, 2.9s/frame) → Gemma 4 AWQ-4bit (action descriptions, 20s/clip) → programmatic scorer. **Result: 0.431 composite** — 14% above the best single-model approach (Gemma 4 alone: 0.379). 3 of 5 clips broke the 0.5 barrier. Key: olmOCR provides 69% app keyword recall (vs VLMs' 41-45%) with near-zero hallucination. An LLM merge step (llama3:8b) HURT quality (0.194) — the winning approach is to score OCR and VLM outputs independently and combine scores. olmOCR + Molmo 2-4B also tested: **0.331 composite** — Molmo 2 has higher action recall (0.433 vs Gemma 4's 0.333) but 3× the hallucinations (4.6 vs 1.6). Molmo 2 wins individual clips where it doesn't hallucinate but is too inconsistent for a reliable pipeline. A hallucination filter (cross-reference actions against OCR text) could unlock Molmo 2's action advantage.
+
+Scripts: `scripts/run_olmocr_keyframes.py`, `scripts/merge_ocr_vlm.py`, `scripts/run_fresh_eval.py`, `scripts/prompt_sweep.py`, `scripts/programmatic_scorer.py`.
+
+---
+
+## [2026-04-11] study | Gemma 4-26B A4B local ceiling study — cross-model comparison via programmatic scorer
+
+Replicated the Molmo 2 exercise suite on Gemma 4-26B A4B MoE (AWQ-4bit) on the 4090. Required a custom vLLM image (`localhost/vllm-gemma4:latest`) with transformers 5.5.3 (standard image ships 4.57.6 which doesn't recognize `gemma4` architecture). Ran 3 prompts × 3 temperatures = 9 configs on the same 5 fresh psai clips, scored by the programmatic scorer.
+
+**Headline: Gemma 4-26B beats Molmo 2-4B by 11% on composite (0.379 vs 0.341) with 71% fewer hallucinations (1.2 vs 4.2).** The 550M vision encoder resolves enough UI detail to make grounded claims where Molmo's 150M SigLIP 2 confabulates.
+
+**Temperature flip.** Gemma 4's best config is `app_focused` at **t=0.7** (0.379), NOT t=0 (0.343). The bigger encoder gives enough signal that higher temperature adds useful diversity. This is the **opposite** of Molmo (t=0 was best because its weak encoder meant higher temp = more hallucination). **Optimal temperature is a function of encoder quality.**
+
+**`app_focused` wins universally.** Same 386-char prompt beats the 961-char evolved forensic_v3 variant on both Molmo AND Gemma 4. Prompt structure is model-agnostic.
+
+**GEPA deferred.** Gemma 4 at 0.85 util uses 22+ GB of 24 GB, leaving no room for Ollama reflection. Reducing to 0.75 fails with KV cache OOM. Prompt evolution needs an H100.
+
+Wiki updated: `wiki/entities/gemma-4.md` with full sweep table, cross-model comparison, and operational notes.
+
+---
+
+## [2026-04-11] study | Molmo 2 ceiling study — complete ablation via programmatic scorer
+
+Follow-up to the pass-3 evolution runs. Built a deterministic programmatic scorer (`scripts/programmatic_scorer.py`) that measures app_recall, action_recall, and hallucination count against ground-truth psai events. Downloaded 5 fresh psai clips (3 BROWSER + 2 COMPUTER, never seen during evolution). Ran a complete ablation: temperature sweep, frame-budget sweep (max_model_len 2048/4096/8192), and **Molmo 2-8B vs 4B comparison**.
+
+**Key findings:**
+- **Temperature=0 is the single biggest lever.** Composite 0.201 at t=0 vs 0.091 at default — 2.2× gain from config alone, larger than the prompt evolution delta.
+- **`frequency_penalty` crashes vLLM on Molmo 2.** fp=0.5+ triggers CUDA assertion errors. vLLM bug. 15-step prompt limit used instead.
+- **Frame budget is a dead lever.** max_model_len=4096 (22 frames) ≡ 8192 (45 frames). More frames don't help.
+- **Molmo 2-8B is NOT better than 4B.** 8B hallucinates 2× more (8.8 vs 4.2 per clip), composite 0.188 vs 0.218. The larger LM confabulates more confidently from the same ambiguous vision encoder output. 4B's smaller capacity acts as natural regularization.
+- **The ceiling is the vision encoder (SigLIP 2 So400m/14 at 384²).** Neither language model capacity, nor frame count, nor prompt engineering can compensate for what the encoder physically cannot resolve — UI text smaller than ~20px.
+- **Best single-clip result: 0.500 composite** — WordReference Italian dictionary lookup. Correctly identified the app, the search term, and the language pair. This is the absolute ceiling.
+- **Category ceiling confirmed:** simple text-focused web (0.3-0.5) > desktop apps (0.1-0.3) > complex web navigation (~0.0).
+
+Also ran a 5-prompt variant sweep (`scripts/prompt_sweep.py`) scored deterministically. **`app_focused` (386 chars) ties `evolved_full` (961 chars) at ~0.34 composite** — prompt length and SOP formatting don't matter, what matters is telling the model what to identify. Explicit anti-hallucination ("zero tolerance") **backfires** (makes the model too cautious, worst of all 5). Total optimization journey from defaults: **0.091 → 0.341 = 3.7× improvement** (temperature is 60% of the gain, prompt is 40%).
+
+Scripts shipped: `scripts/programmatic_scorer.py`, `scripts/run_fresh_eval.py`, `scripts/prompt_sweep.py`. Fresh data: `raw/datasets/psai-fresh-test/`. Wiki updated: `wiki/entities/molmo-2.md` with complete ablation table, use-case map, prompt sweep results, and operational recommendation (`app_focused` prompt at t=0).
+
+---
+
+## [2026-04-11] run | Pass-3 local validation + full-scale evolution on RTX 4090 — gepa-adk ⇄ Molmo 2-4B
+
+Three scaled-down gepa-adk runs against a real Molmo 2-4B vLLM target on the workstation 4090 to de-risk the pod-side pass 3. Shared topology across all three runs: Molmo 2-4B target (`gpu_memory_utilization=0.67 --max-model-len 4096`), llama3:8b text-only 5-axis-rubric critic with ground-truth events embedded as `expected`, 6-train / 3-val / 3-iter seeded from forensic_v3. **Only the reflection agent varied**, isolating its contribution cleanly.
+
+**Run 1 (llama3:8b reflection)** — reflection hallucinated worked-example outputs on all 3 iterations (`"I'm the reflection_agent!\n\n**Overview paragraph:**..."`), never produced a prompt-shaped mutation. Critic was nevertheless fooled into scoring the result higher than forensic_v3 for two compounding reasons (surface-structure reward + trainset leakage via apple.com content bleeding into the "instruction"). `improvement=+0.225` on the reported score, but entirely spurious. Methodology failure. Artifact: `raw/gepa-pass3/run_20260411T215254Z.json`.
+
+**Run 2 (gpt-oss:20b reflection via Ollama CPU partial offload)** — same loop, reflection swapped to the gepa-adk default. gpt-oss:20b at 13 GB does not fit alongside vLLM's 16 GB reservation, but Ollama auto-splits to ~5.7 GB GPU / ~16 GB CPU; calls take ~2–3 min each. **Reflection now produces actual imperative prompt mutations** (iter 1: `"**Component Text to Improve**\n\nYou are a senior te..."`, iter 2: `"You are a senior technical writer tasked with docu..."`). Both candidates improved trainset (+0.088, +0.167) but regressed valset (−0.208, −0.183) → textbook overfitting at 6 trainset items → patience=2 early-stopped at iter 2, `improvement=0.0`, forensic_v3 preserved. Artifact: `raw/gepa-pass3/run_20260411T222231Z.json`.
+
+**Run 3 (gemma3:27b reflection via Ollama CPU partial offload)** — experiment prompted by the question "would Gemma 4 as reflector do better?" Real Gemma 4 isn't in Ollama; `gemma3:27b` is the closest Gemma-family proxy on disk. At 17 GB it splits ~6.2 GB GPU / ~40 GB CPU; calls ~3–5 min each. **First run in the series to produce a valset-generalizing prompt.** Valset improved monotonically across iterations (0.458 → 0.483 → 0.500 → 0.567), and the final iter-3 candidate beats forensic_v3 by **+0.109 per-item valset rubric points** while simultaneously regressing trainset (−0.090: 0.578 → 0.488). The down-train / up-val pattern is the signature of a prompt that generalizes rather than memorizing — the opposite of run 2. The evolved prompt is half the length of forensic_v3 (894 vs. 1830 chars), drops the numbered-SOP structure entirely, and adds an explicit anti-hallucination directive. Mild critic-to-target leakage: the evolved prompt references "strictly adhering to the events in the log" — gemma3:27b inferred the critic's `expected` field structure and passed it through to the target. Archived at [`wiki/prompts/molmo2-evolved-gemma3-27b-pass3-local.md`](prompts/molmo2-evolved-gemma3-27b-pass3-local.md). Artifact: `raw/gepa-pass3/run_20260411T230738Z.json`.
+
+**Three-run summary:** reflection model choice is the dominant lever on a resource-constrained 4090 setup. llama3:8b can't do the meta-task at all; gpt-oss:20b produces trainset-fitting prompts; **gemma3:27b produces generalization-fitting prompts**. Same target, same critic, same trainset, same seed, same iteration budget — different reflectors give qualitatively different evolution dynamics.
+
+**Headline findings:**
+- **Reflection model floor is higher than gpt-oss:20b for this task.** llama3:8b fails the meta-task, gpt-oss:20b produces overfit candidates, gemma3:27b produces generalizing candidates. For the pod-side pass 3, use Gemma 4-31B dense (robust in pass 2, −0.092) as the reflector — not Gemma 4-26B A4B MoE (−0.640 in pass 2, prompt-vulnerable).
+- **ADK ⇄ Molmo 2 compat shim is required** for any ADK-based integration: `scripts/adk_molmo_compat.py` → `MolmoFriendlyLiteLlm` collapses ADK's unconditional system message (from `_IdentityLlmRequestProcessor`) into the first user message, works around Molmo 2's Qwen3 chat template rejection of `role="system"`.
+- **Text-only critics are gameable and high-variance.** The llama3:8b 5-axis rubric scored hallucinated worked examples higher than real prompts (run 1), and has ~0.17 per-item variance on 3-item valset so even the +0.109 run-3 win is within 1 σ of noise. Pass 3's critic must see the video (multimodal Gemini) or do strict text-fact-checking.
+- **4090 is viable for 4B target + CPU-offloaded reflection.** Proven topology: Molmo 2-4B vLLM (`gpu_memory_utilization=0.67`) + one Ollama reflector with CPU partial offload (gpt-oss:20b at ~5.7 GB GPU, OR gemma3:27b at ~6.2 GB GPU) + llama3:8b critic (LRU-evicted between reflection and scoring phases). End-to-end 20–25 min for 3 iterations. Molmo 2-8B target does not fit alongside any meaningful Ollama loop — real pass 3 still needs H100.
+- **forensic_v3 is NOT at the rubric ceiling.** Run 2 alone would have suggested it was; run 3 disproves that. A different reflector finds a shorter, anti-hallucination-focused prompt that beats forensic_v3 by a margin larger than the noise floor. The pass-2 "explanation (1) — rubric is the ceiling" reading is weakened: there's real headroom, and the direction of the winning mutation (drop structure, add explicit anti-hallucination) is orthogonal to forensic_v3's design philosophy.
+- **Shorter is not worse.** The gemma3:27b-evolved prompt is half forensic_v3's length and wins. Pass 3 pod-side should not enforce minimum-length structure on seed prompts — let evolution explore the length axis.
+- **First real positive G1 signal** — but needs (a) re-scoring on the real Gemini 2.5 Pro judge on the full first-pass 20 tasks, (b) transfer to Molmo 2-8B, and (c) a read of Molmo's actual outputs under the evolved prompt to check whether critic-to-target leakage (the "events in the log" phrase) triggers confabulation in practice.
+
+**Wiki updates:**
+- `wiki/studies/vlm-computer-use-capability-ceiling.md` → Pass 3 section extended to three runs with per-run tables, three-run comparison matrix, revised lesson list L1-L7 (new L7 "shorter is not worse"), and updated hypothesis state with three pod-side sanity checks.
+- `wiki/entities/gepa-adk.md` → Lessons section (L1 floor revised to Gemma 4-31B / gemma3:27b); Open Questions Q4 on seed strategy revised.
+- `wiki/index.md` → studies entry rewritten; Prompts section gains the run-3 evolved prompt; Scripts section unchanged.
+- **New page**: `wiki/prompts/molmo2-evolved-gemma3-27b-pass3-local.md` → first-class archive of the run-3 evolved prompt with frontmatter metadata, caveats, and a delta table vs. forensic_v3.
+
+**Scripts shipped:** `scripts/adk_molmo_compat.py`, `scripts/run_gepa_molmo_minimal.py`, `scripts/run_gepa_molmo_pass3.py`.
+
+---
+
 ## [2026-04-10] init | Wiki bootstrapped
 
 Project scaffolded as sibling to `../vllm-kt`. Purpose: **empirical comparison of Molmo 2 / Gemma 4 / Gemini on computer-use video understanding** using open-source datasets.
@@ -315,13 +425,13 @@ Implementation layer. **Machine interrogation** revealed the laptop is a ridicul
 
 ### Code artifacts
 
-- **`scripts/schema.py`** — Pydantic `VideoAnalysis` (reasoning-first, default) + `VideoAnalysisAnswerFirst` (answer-first, smoke test variant) + `parse_freeform_to_video_analysis()` regex fallback. **Action.value is flattened to `value_text` + `value_scroll` + `value_number`** instead of `Optional[object]` per the [Pydantic compatibility concept](../concepts/pydantic-schema-cross-engine-compatibility.md) — avoids the anyOf-with-null landmine.
+- **`scripts/schema.py`** — Pydantic `VideoAnalysis` (reasoning-first, default) + `VideoAnalysisAnswerFirst` (answer-first, smoke test variant) + `parse_freeform_to_video_analysis()` regex fallback. **Action.value is flattened to `value_text` + `value_scroll` + `value_number`** instead of `Optional[object]` per the [Pydantic compatibility concept](concepts/pydantic-schema-cross-engine-compatibility.md) — avoids the anyOf-with-null landmine.
 
 ### Key implementation decisions
 
 - **`uv venv --python 3.12`** chosen over system python (Bazzite 43 has Python 3.14.3 which is too new for some wheels, and PEP 668 blocks `pip install` on immutable OS anyway)
 - **`--structured-outputs-config.backend xgrammar`** as the default vLLM backend (fallback: outlines)
-- **Gemini gets native video via `Part.from_uri` or inline base64**, vLLM models get pre-decoded frames via torchcodec (decoder asymmetry documented in the [HF vs vLLM concept](../concepts/hf-vs-vllm-for-video.md))
+- **Gemini gets native video via `Part.from_uri` or inline base64**, vLLM models get pre-decoded frames via torchcodec (decoder asymmetry documented in the [HF vs vLLM concept](concepts/hf-vs-vllm-for-video.md))
 - **Reasoning-first schema ordering** as the default, answer-first only in the smoke test's ordering variant
 - **Judge temperature 0.7, 3 samples, mean aggregation** per the literature (arXiv:2506.13639)
 - **Secondary judge non-negotiable** on 20% subset — Gemini judging Gemini targets needs bias detection

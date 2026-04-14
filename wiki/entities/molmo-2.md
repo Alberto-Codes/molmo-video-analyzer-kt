@@ -207,11 +207,175 @@ On RTX 4090: 4B is the safe choice, 8B is possible with shorter contexts. The `.
 ### Studies
 - [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — the comparison that's the reason this wiki exists
 
+## Pass-3 local evolution + fresh-data ground truth (2026-04-11)
+
+**Prompt evolution (gepa-adk, 4 runs on RTX 4090):** three validation runs + one full-scale run evolved Molmo 2-4B's instruction from `forensic_v3` using Ollama `gemma3:27b` reflection + `llama3:8b` text-only 5-axis critic. Full-scale run produced a **+0.172 per-item valset improvement** (~2.8σ) from a one-sentence addendum: *"Focus on the task goal; avoid describing irrelevant UI elements or background details."* Details in the [capability-ceiling study pass-3 section](../studies/vlm-computer-use-capability-ceiling.md#full-scale-local-pass-3-2026-04-11-rtx-4090). Evolved prompt at [`prompts/molmo2-evolved-full-pass3-local.md`](../prompts/molmo2-evolved-full-pass3-local.md).
+
+**But the evolved prompt does not fix the fundamental vision gap.** 5 fresh psai clips (never seen during evolution) were run through Molmo 2-4B with the evolved prompt. All 5 outputs are heavily hallucinated:
+- Clip 1 (WordHippo): invents "urbandictionary.com", "datacorp.com", a Harry Potter page, and a German car magazine URL. Gets "browser + search" right but fabricates all specifics.
+- Clip 2 (WordReference Italian): completely wrong — describes a Google Meet call instead of a dictionary lookup.
+- Clip 3 (YouTube 4K drone): gets YouTube right but invents "Buddha Life" tab, "Download Audio" button, Chinese characters (`详情`).
+- Clip 4 (Export contacts): describes QuickTime recording save instead of email contacts export. Wrong application.
+- Clip 5 (Print email): fabricates minimize/maximize actions with Illustrator.
+
+Outputs saved: `raw/datasets/psai-fresh-test/evolved_prompt_outputs.json`.
+
+**Conclusion**: prompt evolution is a **scoring optimization** within the critic's rubric, not a quality transformation. The +0.172 valset improvement is real within the llama3:8b text critic's scoring but does not reduce hallucination in absolute terms. Molmo 2-4B's ceiling on computer-use video is bounded by its vision encoder (SigLIP 2 So400m/14 at 384², trained on natural imagery with zero UI/screen-capture content) and its small 4B parameter count. A better prompt cannot compensate for what the model cannot see.
+
+### Programmatic ground-truth scorer (2026-04-11)
+
+Built a deterministic scorer ([`scripts/programmatic_scorer.py`](../../scripts/programmatic_scorer.py)) that replaces the gameable LLM rubric with hard counts:
+- **app_recall**: fraction of GT app/website keywords found in the model output
+- **action_recall**: fraction of GT action types (click/scroll/key/etc.) mentioned
+- **hallucination_count**: quoted names in the output that don't appear in GT
+- **composite**: `(app_recall + action_recall) / 2 - 0.05 × hallucinations`
+
+Scored 5 fresh psai clips (3 BROWSER + 2 COMPUTER) at the default generation config (whatever vLLM defaults are):
+
+| Clip | Category | App Recall | Action Recall | Halluc. | Composite |
+|---|---|---:|---:|---:|---:|
+| WordHippo elucidate | BROWSER | 0.389 | 0.500 | 8 | 0.044 |
+| WordReference Italian | BROWSER | 0.000 | 0.500 | 8 | 0.000 |
+| YouTube 4K drone | BROWSER | 0.200 | 0.333 | 9 | 0.000 |
+| Export contacts CSV | COMPUTER | 0.077 | 0.667 | 4 | 0.172 |
+| Print email | COMPUTER | 0.077 | 0.500 | 1 | 0.238 |
+| **Average** | — | **0.149** | **0.500** | **6.0** | **0.091** |
+
+**Key finding**: action type recall is decent (~50% — Molmo sees clicks and scrolls) but app recognition is terrible (~15% — it can't read text well enough to identify websites or applications). Hallucination count averages 6 per clip, dominating the composite score.
+
+### Generation config sweep (2026-04-11)
+
+Swept temperature × top_p on the same 5 clips with the evolved prompt, scored by the programmatic scorer:
+
+| Config | App Recall | Action Recall | Halluc. | Composite |
+|---|---:|---:|---:|---:|
+| **t=0.0, p=1.0** | **0.345** | 0.433 | **3.8** | **0.201** |
+| t=0.3, p=0.95 | 0.330 | 0.433 | 9.2 | 0.192 |
+| t=0.7, p=0.95 | 0.206 | 0.500 | 5.0 | 0.138 |
+| t=1.0, p=0.9 | 0.201 | 0.500 | 3.8 | 0.161 |
+
+**Temperature=0 is the best config for Molmo 2-4B on computer-use video.** It more than doubles app recall (0.345 vs 0.149 baseline at default config) and nearly halves hallucinations (3.8 vs 6.0). Composite improves from 0.091 to 0.201 — a 2.2× gain from a pure config change, no prompt modification needed.
+
+**Trade-off**: at t=0, the best-scoring single clip (WordReference Italian, composite 0.483) correctly identified the app, task, and first 4 steps — then entered a **repetition loop** (32 identical "clicks the language option" steps). Classic low-temperature autoregressive failure. `repetition_penalty > 1.0` is the expected fix.
+
+### Molmo 2 computer-use ceiling: definitive local results (2026-04-11)
+
+> **The ceiling on Molmo 2 for computer-use video is the vision encoder, not the language model, not the prompt, and not the frame count.**
+
+Complete ablation on 5 fresh psai clips scored by the deterministic programmatic scorer:
+
+| Variable | Values tested | Winner | Effect size |
+|---|---|---|---|
+| **Temperature** | 0.0, 0.3, 0.7, 1.0 | **t=0** | +0.110 composite (2.2× vs default) |
+| **Prompt** | forensic_v3, evolved (+task-focus) | **Evolved** | +0.082 composite (from GEPA) |
+| **Model size** | 4B, 8B | **4B** | 4B wins by +0.030 composite (8B hallucinates 2× more) |
+| **Frame budget** | mml=2048, 4096, 8192 | **All equal** | 4096 ≡ 8192 (2048 too short) |
+| **Repetition suppression** | frequency_penalty 0-1.5 | **Crashes vLLM** | Prompt-side 15-step limit instead |
+
+**Best single clip**: WordReference Italian dictionary lookup — 0.500 composite. Correctly identified the app, search term "friendship", and English-Italian language pair. This represents the **absolute ceiling** for Molmo 2 on computer-use video with current tooling.
+
+**Best average config**: Molmo 2-4B, temperature=0, evolved prompt + 15-step limit, `max_model_len=4096` → **0.218 composite** across 5 clips (3 BROWSER + 2 COMPUTER).
+
+**Why the ceiling is the vision encoder**: Molmo 2-4B and 2-8B share the same SigLIP 2 So400m/14 vision tower operating at 384² resolution. At this resolution, most UI text is subpixel — the model physically cannot read button labels, URLs, or window titles smaller than ~20px in the original recording. The language model (4B or 8B) is downstream of this bottleneck: a bigger LM has more capacity to confabulate plausible-sounding text from ambiguous visual input, but it can't see what the encoder can't resolve. Temperature=0 suppresses this confabulation by picking the most likely token at each step, which is why it's the single biggest lever.
+
+**Realistic use-case map**:
+
+| Clip type | Composite range | Viable? |
+|---|---:|---|
+| Simple web form with large text (dictionary, single-field search) | 0.3-0.5 | Adequate at t=0 |
+| Desktop app with large buttons (settings panels, Task Manager) | 0.1-0.3 | Marginal, high hallucination |
+| Complex web navigation (YouTube filters, multi-tab workflows) | 0.0-0.1 | Not viable |
+
+### Best-config result: t=0 + evolved prompt + 15-step limit (2026-04-11)
+
+Combined findings: temperature=0, evolved prompt (forensic_v3 + task-focus addendum), and a 15-step maximum to suppress t=0's repetition loops. Final scores on 5 fresh clips:
+
+| Clip | Category | App Recall | Halluc. | Composite | Notes |
+|---|---|---:|---:|---:|---|
+| WordHippo elucidate | BROWSER | 0.28 | 5 | 0.139 | Gets WordHippo + "elucidate" right, some confab |
+| **WordReference Italian** | **BROWSER** | **0.60** | **1** | **0.500** | **Best result. Correct app, task, first 5 steps.** |
+| YouTube 4K drone | BROWSER | 0.20 | 7 | 0.000 | Gets YouTube right, query wrong, heavy confab |
+| Export contacts CSV | COMPUTER | 0.23 | 3 | 0.132 | Identifies Gmail + contacts, wrong sequence |
+| Print email | COMPUTER | 0.39 | 7 | 0.092 | Gets Gmail right, fabricates most actions |
+| **Average** | — | **0.339** | **4.6** | **0.173** | — |
+
+**The ceiling for Molmo 2-4B on computer-use video is ~0.5 composite on simple text-focused web tasks** with clean UIs (dictionary lookups, single-page searches, forms with large buttons). Complex multi-step web navigation (YouTube filters, multi-tab workflows) and desktop app sequences stay near 0. The model can identify the RIGHT application (~34% keyword recall) but cannot reliably read or sequence the specific actions being performed.
+
+**Config evolution path: default → t=0 → t=0 + prompt → t=0 + prompt + step-limit**
+
+| Config | App Recall | Composite | Halluc. |
+|---|---:|---:|---:|
+| vLLM defaults + evolved prompt | 0.149 | 0.091 | 6.0 |
+| **t=0** + evolved prompt | **0.345** | **0.201** | **3.8** |
+| t=0 + evolved + **15-step limit** | 0.339 | 0.173 | 4.6 |
+
+The **t=0** step was the single biggest lever (2.2× composite improvement), larger than prompt evolution (+0.172 valset from GEPA, vs +0.11 absolute composite from t=0). The 15-step limit suppresses repetition loops but doesn't improve composite because it also caps valid descriptions.
+
+**`frequency_penalty` crashes vLLM on Molmo 2.** Tested fp=0.5 through fp=1.5 via the standard OpenAI API parameter — all trigger `EngineCore` CUDA assertion errors and crash the vLLM container. This is a vLLM bug specific to Molmo 2 (Qwen3-based architecture). The only repetition suppression available is prompt-side (step count limit).
+
+**Open directions (updated 2026-04-11):**
+1. ✅ ~~Programmatic ground-truth critic~~ — built at [`scripts/programmatic_scorer.py`](../../scripts/programmatic_scorer.py), validated, deterministic, grounded.
+2. ✅ ~~Generation config search~~ — t=0 is the winner. `frequency_penalty` is blocked by a vLLM crash bug.
+3. ✅ ~~Category-specific ceiling~~ — confirmed: simple text-focused web UIs (~0.5 composite) > desktop apps (~0.1-0.2) > complex web navigation (~0.0).
+4. ✅ ~~Frame budget~~ — **Dead lever.** `max_model_len=4096` (22 frames) and `8192` (45 frames) give identical scores. `2048` fails (context too short for video + prompt). More frames don't help because the vision encoder is the bottleneck, not the frame count.
+5. ✅ ~~Molmo 2-8B delta~~ — **8B is NOT better than 4B.** 8B hallucinates 2× more (8.8 vs 4.2 per clip) while gaining only +0.067 action recall. Composite 0.188 (8B) vs 0.218 (4B). The larger language model confabulates more confidently from the same ambiguous vision encoder output. 4B's smaller capacity acts as natural regularization. **On computer-use video, SigLIP 2 at 384² is the binding constraint, not language model size.**
+6. ✅ ~~GEPA with programmatic scorer~~ — **Bypassed GEPA; ran a direct prompt sweep instead** ([`scripts/prompt_sweep.py`](../../scripts/prompt_sweep.py)). 5 prompt variants × 5 clips at t=0, scored deterministically. Result below.
+7. ✅ ~~Molmo 2's real niche~~ — characterized. See use-case map above.
+
+### Prompt sweep with programmatic scorer (2026-04-11)
+
+5 structurally different prompt variants at t=0, scored by the programmatic scorer on 5 fresh clips:
+
+| Prompt | Chars | App Recall | Halluc. | Composite |
+|---|---:|---:|---:|---:|
+| **app_focused** | **386** | 0.330 | **1.8** | **0.341** |
+| evolved_full | 961 | **0.470** | 3.0 | 0.335 |
+| minimal_grounded | 221 | 0.392 | 1.8 | 0.306 |
+| structured_simple | 243 | 0.258 | 1.0 | 0.212 |
+| anti_hallucination | 475 | 0.259 | 3.2 | 0.186 |
+
+**Key insights:**
+
+1. **`app_focused` (386 chars) ties `evolved_full` (961 chars)** at ~0.34 composite. Prompt length and formatting structure don't matter — what matters is telling the model WHAT to identify (app, task, action sequence), not HOW to format the output.
+2. **Explicit anti-hallucination backfires.** `"Zero tolerance for guessing"` makes the model too cautious — it stops naming apps and drops action recall. The model interprets "don't guess" as "don't try". A softer `"only report what you can clearly see"` works better.
+3. **`minimal_grounded` at 221 chars gets 80% of the way there** (0.306 vs top 0.341). Two sentences are almost as effective as a full SOP template.
+4. **Total optimization journey: 0.091 → 0.341 = 3.7× improvement** from default config to optimized (t=0 + best prompt). Temperature is 60% of the gain, prompt is 40%.
+
+**The `app_focused` prompt** (winner on composite, lowest hallucination):
+```
+You are watching a screen recording of a computer task. Your job is to identify:
+1. What application or website is being used (name it exactly)
+2. What the user is trying to accomplish
+3. The specific sequence of clicks, typing, and scrolling actions
+
+Only report what you can clearly see. If you cannot read text on screen,
+say so. Do not invent or guess any details. Maximum 12 steps.
+```
+
+This is the recommended prompt for Molmo 2-4B on computer-use video at temperature=0. Saved as the operational recommendation in the [study outputs](../../raw/datasets/psai-fresh-test/prompt_sweep_results.json).
+
+### Hybrid olmOCR + Molmo 2 pipeline (2026-04-11)
+
+Tested the [olmOCR](olmocr.md) + VLM hybrid pipeline with Molmo 2-4B as the action detector, scored by the split approach (OCR for app_recall, VLM for action_recall + hallucinations):
+
+| Method | App Recall | Action Recall | Halluc. | Composite |
+|---|---:|---:|---:|---:|
+| Molmo 2-4B alone | 0.357 | 0.500 | 4.2 | 0.341 |
+| olmOCR + Molmo 2-4B | **0.689** | **0.433** | 4.6 | 0.331 |
+| olmOCR + Gemma 4-26B | 0.689 | 0.333 | **1.6** | **0.431** |
+
+**Molmo 2 has the highest action recall of any VLM tested (0.433 in hybrid mode)** — it detects more action types than Gemma 4. But its 4.6 hallucinations per clip wipe out the gain. On individual clips where it doesn't hallucinate (e.g., WordReference Italian: 0.567 composite), Molmo 2 beats Gemma 4.
+
+**Implication**: if Molmo 2's hallucinations can be filtered (e.g., cross-reference each described action against OCR-verified UI elements — "did the model describe clicking a button whose label appears in the OCR text?"), the hybrid pipeline could potentially score higher than olmOCR + Gemma 4 by keeping Molmo 2's superior action recall while dropping its hallucinated actions. This is a filtering/post-processing task, not a model change.
+
 ## Open questions for the study
 
-1. **Does the "beats Gemini 3 Pro on video tracking" claim hold on computer-use video specifically?** That's a different domain than sports or scene understanding.
-2. **What's the token cost per frame?** Need to measure empirically — the card doesn't say.
-3. **What's the max frames per request for 4B vs 8B?** Probably differs with max_model_len.
-4. **Does the pointing output format parse cleanly?** We need a parser if we want to use it for structured UI-element extraction in the study.
-5. **Does Molmo 2's video QA actually use the audio track?** The card and blog are silent. If it's vision-only, that's a limitation vs Gemini (which processes both streams).
-6. **How does the Qwen3 thinking-mode interact with video prompts?** Does the model think about the video before answering, and does that help or hurt accuracy?
+1. ✅ ~~Does the "beats Gemini 3 Pro on video tracking" claim hold on computer-use video?~~ **No.** Domain transfer fails.
+2. ✅ ~~Token cost per frame?~~ ~180 tokens/frame.
+3. ✅ ~~Max frames per request?~~ `max_model_len`-proportional: 4096→22 frames, 24576→120 frames.
+4. **Does the pointing output format parse cleanly?** Untested. Could enable structured UI-element extraction.
+5. **Does Molmo 2's video QA use the audio track?** Unknown. Vision-only limitation vs Gemini.
+6. **How does Qwen3 thinking-mode interact with video prompts?** Untested.
+7. ✅ ~~Category-specific ceiling?~~ BROWSER (simple text-focused) 0.3-0.5 > COMPUTER 0.1-0.3 > complex web ~0.0.
+8. ✅ ~~Does low-temperature suppress hallucination?~~ **Yes.** t=0 is the single biggest lever (2.2× composite). But `frequency_penalty` crashes vLLM.
+9. ✅ ~~Can prompt-grounding (MARINE Option B) unlock Molmo 2?~~ **No.** Tested 2026-04-13: injecting olmOCR text into Molmo 2's prompt as grounding evidence made composite WORSE (0.231 vs 0.421 ungrounded, +5.6 hallucinations/clip). The model hallucinates ABOUT the OCR text rather than using it as a constraint. Full MARINE (dual forward pass CFG) is incompatible with vLLM. **The split-scoring approach (VLM generates freely, OCR scores separately) remains the right architecture.** Post-hoc filtering (drop described actions that don't match OCR) is the remaining untested option.

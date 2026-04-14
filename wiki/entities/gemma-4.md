@@ -170,6 +170,7 @@ pip install -U transformers torch torchvision torchcodec librosa accelerate
 - [Molmo 2](molmo-2.md) — the open competitor (native video training, smaller family)
 - [Gemini](gemini.md) — the closed frontier from the same org (Google DeepMind)
 - [LiteLLM](litellm.md) — the transport layer used to call Gemma 4 via `hosted_vllm/` prefix in the study
+- [olmOCR](olmocr.md) — the OCR half of the hybrid pipeline. Gemma 4 provides action understanding; olmOCR provides text reading at 1288px. Combined: **0.431 composite** (14% above Gemma 4 alone)
 
 ### Concepts
 - [Video tokenization](../concepts/video-tokenization.md) — how Gemma 4 allocates 70 soft tokens/frame and caps at 32 frames
@@ -180,11 +181,59 @@ pip install -U transformers torch torchvision torchcodec librosa accelerate
 ### Studies
 - [VLM computer-use study](../studies/vlm-computer-use-comparison.md) — tests Gemma 4-26B A4B MoE + Gemma 4-31B dense against Molmo 2 and Gemini
 
+## Local ceiling study — Gemma 4-26B A4B AWQ-4bit on RTX 4090 (2026-04-11)
+
+Replicated the Molmo 2 ceiling study exercise on Gemma 4-26B A4B MoE, served via vLLM on a custom `localhost/vllm-gemma4:latest` image (base `vllm/vllm-openai:latest` + `pip install --upgrade transformers` to get transformers 5.5.3 with Gemma 4 support). Model: `cyankiwi/gemma-4-26B-A4B-it-AWQ-4bit`, `gpu_memory_utilization=0.85`, `max_model_len=4096`.
+
+**No compat shim needed** — Gemma 4 accepts `role="system"` messages natively (unlike Molmo 2's Qwen3 chat template rejection). Standard `LiteLlm` works.
+
+### Prompt × temperature sweep (3 prompts × 3 temps = 9 configs)
+
+| Config | App Recall | Act Recall | Halluc. | Composite |
+|---|---:|---:|---:|---:|
+| **app_focused t=0.7** | **0.445** | **0.433** | **1.2** | **0.379** |
+| app_focused t=0.3 | 0.441 | 0.367 | 0.6 | 0.374 |
+| app_focused t=0.0 | 0.418 | 0.367 | 1.0 | 0.343 |
+| minimal t=0.3 | 0.460 | 0.333 | 2.2 | 0.320 |
+| minimal t=0.7 | 0.407 | 0.367 | 1.4 | 0.317 |
+| minimal t=0.0 | 0.421 | 0.333 | 1.4 | 0.307 |
+| evolved_full t=0.0 | 0.348 | 0.433 | 1.8 | 0.300 |
+| evolved_full t=0.7 | 0.421 | 0.433 | 3.2 | 0.271 |
+| evolved_full t=0.3 | 0.395 | 0.433 | 3.8 | 0.235 |
+
+### Cross-model comparison (best config per model)
+
+| Model | Vision Encoder | Best Prompt | Best Temp | App Recall | Halluc. | **Composite** |
+|---|---|---|---:|---:|---:|---:|
+| Molmo 2-4B | SigLIP 2 150M @ 384² | app_focused | 0.0 | 0.357 | 4.2 | 0.218* |
+| Molmo 2-8B | SigLIP 2 150M @ 384² | evolved_full | 0.0 | 0.310 | 8.8 | 0.188 |
+| **Gemma 4-26B A4B MoE** | **550M @ ???** | **app_focused** | **0.7** | **0.445** | **1.2** | **0.379** |
+
+*Molmo 2-4B best composite was 0.341 under `app_focused` in the prompt sweep; 0.218 was the temperature-sweep-only best.
+
+### Key findings that differ from Molmo
+
+1. **Temperature=0 is NOT optimal for Gemma 4.** t=0.7 wins (0.379 vs 0.343 at t=0). Gemma 4's 550M encoder gives enough visual signal that higher temperature adds useful diversity without confabulation. This is the **opposite** of Molmo 2 where the weak encoder meant higher temp = more hallucination. **The optimal temperature is a function of encoder quality, not model family.**
+2. **Hallucinations nearly eliminated.** 0.6-1.2 per clip at best configs vs Molmo's 4.2. The 3.7× larger encoder resolves enough detail to make grounded claims.
+3. **`app_focused` wins again.** Same short prompt (386 chars) beats the long evolved forensic_v3 variant on both Molmo and Gemma 4. **Prompt structure is model-agnostic — what matters is telling the model what to identify.**
+4. **The vision encoder IS the ceiling difference.** Gemma 4 composite (0.379) vs Molmo 2-4B (0.341 best) = 11% higher. But more importantly, Gemma 4 achieves this with **71% fewer hallucinations** (1.2 vs 4.2). The gap is in grounding quality, not just scoring.
+
+### GEPA prompt evolution deferred
+
+Gemma 4-26B AWQ-4bit at `gpu_memory_utilization=0.85` uses ~22 GB of the 4090's 24 GB, leaving only 1.7 GB — not enough for any Ollama reflection model (even the smallest). Reducing to 0.75 or 0.70 fails with `ValueError: No available memory for the cache blocks`. **GEPA prompt evolution for Gemma 4 requires an H100** (or running Gemma 4 via HF transformers with tighter VRAM control, but that's a larger project). The prompt sweep already identified `app_focused` as the winner — evolution might find something marginally better but the main finding (encoder quality is the binding constraint) is established.
+
+### Operational notes
+
+- **Custom vLLM image required.** Standard `vllm/vllm-openai:latest` ships transformers 4.57.6 which doesn't recognize `gemma4` model type. Built `localhost/vllm-gemma4:latest` via `podman build` with `pip install --upgrade transformers` → 5.5.3. This creates a `vllm 0.19.0 requires transformers<5` conflict but works at runtime.
+- **Quantization auto-detection.** Do NOT pass `--quantization awq` — the model uses `compressed-tensors` internally. Let vLLM auto-detect from the model config.
+- **No MolmoFriendlyLiteLlm needed.** Gemma 4 accepts system messages. Use standard `LiteLlm`.
+
 ## Open questions for the study
 
 1. **Which vision token budget should we use** for video — 70, 140, 280, 560, or 1120 per frame? Default is probably 280 for video per the card's guidance, but fine-grained UI element recognition might need 560+.
-2. **Does the E-series 150M vision encoder meaningfully hurt quality** on computer-use video vs the 26B/31B's 550M encoder? Testable.
+2. ✅ ~~Does the E-series 150M vision encoder meaningfully hurt quality vs the 26B/31B's 550M encoder?~~ **Not tested directly** (E-series wasn't served), but the Molmo-vs-Gemma comparison (150M vs 550M) confirms: **yes, the encoder size is the binding constraint on computer-use video quality.**
 3. **How does the 60-second / 1 FPS hard cap** interact with longer computer-use clips? Most screen recordings are minutes, not seconds. Forced sampling or clip segmentation needed.
-4. **Does the 26B A4B MoE + TurboQuant combo from vllm-kt still work** with the latest transformers? Known to work as of 2026-04-07.
-5. **Does Gemma 4 understand screen-recording UI elements** (windows, buttons, menus) as well as it does general photographs? The vision encoder is trained on web imagery, so possibly yes, but needs verification.
-6. **How does image-prompt-order-first dependency affect our prompt template?** We need to format `[video] [prompt text]`, not `[prompt text] [video]`.
+4. ✅ ~~Does the 26B A4B MoE + TurboQuant combo from vllm-kt still work?~~ **AWQ-4bit works in vLLM 0.19 with transformers 5.5.3.** TurboQuant not retested in this session.
+5. ✅ ~~Does Gemma 4 understand screen-recording UI elements?~~ **Partially yes.** App recall 0.445 (vs Molmo's 0.357), hallucinations 1.2 (vs 4.2). It reads browser titles and window names much better than Molmo. Still not perfect — COMPUTER_TASK clips remain harder (0.082-0.481 composite range).
+6. **How does image-prompt-order-first dependency affect our prompt template?** We need to format `[video] [prompt text]`, not `[prompt text] [video]`. ADK's Content puts parts in list order — verified working.
+7. **GEPA prompt evolution on Gemma 4** — deferred to H100 due to VRAM constraints. The `app_focused` prompt is the current best; evolution might find ~10-15% more based on the Molmo precedent.
